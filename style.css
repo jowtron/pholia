@@ -47,7 +47,14 @@ body {
 
 body.fs-open { overflow: hidden; }
 
-.screen { display: none; height: 100vh; height: 100dvh; }
+/* A fixed, opaque frame (iOS 26 top blur, step 2 of ~/Claude_Code/IOS26_TOP_BLUR_FIX.md).
+   iOS 26 lays a scroll-edge blur over the top of an installed web app where in-flow
+   content meets the edge, and skips it when a position: fixed element with a
+   background sits there. The status-bar style "default" alone didn't clear it
+   (2026-11-30, reinstalled). The document never scrolls; only inner scrollers do. */
+html, body { overscroll-behavior: none; }
+#app { position: fixed; inset: 0; background: var(--bg); overflow: hidden; }
+.screen { display: none; height: 100%; }
 .screen.active { display: flex; flex-direction: column; }
 
 /* ── Login ── */
