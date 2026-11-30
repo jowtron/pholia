@@ -297,6 +297,14 @@ A drag starting inside a `.h-scroll` shelf is left alone **only while that shelf
 - **Pre-warm of next track** in multi-file books: when within 30 s of current track end, fetch first 256 KB of next track in background. Smooths the boundary swap.
 - **Books without chapters must still scrub.** The mini and FS scrubbers represent *chapter* progress, not book progress. When `chapters` is empty (some ABS items have none), `getChapterProgress` and `seekToChapterPercent` fall back to whole-book progress/seeking — don't reintroduce a `if (!ch) return` early-out without a fallback or the scrubber goes dead.
 
+## iOS 26 top blur: a fixed frame and a plain status bar (2026-11-30)
+
+In the installed app on iOS 26, Liquid Glass's scroll-edge effect frosted a band over the header, reaching well below the clock. Two changes, and the second is the one that cleared it (confirmed on Joseph's iPhone):
+- `apple-mobile-web-app-status-bar-style` is `default`, not `black-translucent` (4309599), and `<meta name="theme-color">` follows the theme through `App.applyTheme(theme)` (#1a1a2e dark, #e8e6f0 light, the header's `--bg`). Always switch theme through `applyTheme`, or the status bar keeps the old colour. Alone this did nothing, even after deleting and re-adding the app.
+- `#app` is a fixed, opaque frame (22831c7, style.css: `position: fixed; inset: 0; background: var(--bg)`, `.screen { height: 100% }`, `overscroll-behavior: none` on html/body). iOS skips the blur where a fixed element with a background meets the top edge; the screens used to be in normal flow. A CSS-only change, picked up after a plain close and reopen.
+
+Don't put screens back in normal flow or make the document scroll. Cost: nothing draws under the status bar any more (a dimming scrim or the fullscreen player's slide stops at it). Write-up covering TinnyGo and Currawong Email too: `~/Claude_Code/IOS26_TOP_BLUR_FIX.md`.
+
 ## Common Pitfalls
 
 - **Never use Authorization header** for ABS API calls — use `?token=`
