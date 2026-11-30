@@ -530,7 +530,7 @@ const App = {
         document.getElementById('setting-speed').addEventListener('change', e => Player.setSpeed(parseFloat(e.target.value)));
         document.getElementById('setting-skip').addEventListener('change', e => Player.setSkipDuration(parseInt(e.target.value)));
         document.getElementById('setting-theme').addEventListener('change', e => {
-            document.documentElement.setAttribute('data-theme', e.target.value);
+            this.applyTheme(e.target.value);
             localStorage.setItem('pholia_theme', e.target.value);
         });
         document.getElementById('setting-auto-rewind').addEventListener('change', e => {
@@ -604,8 +604,7 @@ const App = {
             ).then(() => setTimeout(() => { btn.textContent = orig; }, 3000));
         });
         // Apply saved theme
-        const savedTheme = localStorage.getItem('pholia_theme') || 'dark';
-        document.documentElement.setAttribute('data-theme', savedTheme);
+        this.applyTheme(localStorage.getItem('pholia_theme') || 'dark');
 
         // Library selector
         document.getElementById('library-select').addEventListener('change', e => {
@@ -1373,6 +1372,14 @@ const App = {
         // caller runs switchTab('home') straight after this, which empties
         // the nav stack, and the episode page must land on top of it.
         setTimeout(() => this._maybeOpenPendingEpisode(), 0);
+    },
+
+    // The status bar is painted in theme-color (status-bar-style "default"), so it
+    // must follow the header's --bg in both themes or a band shows above it.
+    applyTheme(theme) {
+        document.documentElement.setAttribute('data-theme', theme);
+        const meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', theme === 'light' ? '#e8e6f0' : '#1a1a2e');
     },
 
     logout() {
