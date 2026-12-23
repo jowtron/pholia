@@ -9,20 +9,20 @@
          theme-color paints the bar; App.applyTheme keeps it matching the header. -->
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="theme-color" content="#0d0f13">
-    <title>Pholia — Audiobookshelf Client</title>
-    <meta name="description" content="A fast, offline-first Audiobookshelf player for the web. Passkey sign-in, chapter-aware playback, and download-for-offline as an installable PWA.">
-    <meta property="og:title" content="Pholia — Audiobookshelf Client">
-    <meta property="og:description" content="A fast, offline-first Audiobookshelf player for the web. Passkey sign-in, chapter-aware playback, and download-for-offline as an installable PWA.">
-    <meta property="og:image" content="https://pholia.jderrick.app/og.png">
+    <title>Pholia — Audiobook and podcast player for Audiobookshelf</title>
+    <meta name="description" content="Plays the audiobooks and podcasts on your own Audiobookshelf server, in a browser or from your home screen. It keeps your place, works offline, and helps you find your way back when you’ve dozed off.">
+    <meta property="og:title" content="Pholia — Audiobook and podcast player for Audiobookshelf">
+    <meta property="og:description" content="Plays the audiobooks and podcasts on your own Audiobookshelf server, in a browser or from your home screen. It keeps your place, works offline, and helps you find your way back when you’ve dozed off.">
+    <meta property="og:image" content="https://pholia.jderrick.app/og.png?v=2">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
     <meta property="og:url" content="https://pholia.jderrick.app/">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="Pholia">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="Pholia — Audiobookshelf Client">
-    <meta name="twitter:description" content="A fast, offline-first Audiobookshelf player for the web. Passkey sign-in, download-for-offline, installable PWA.">
-    <meta name="twitter:image" content="https://pholia.jderrick.app/og.png">
+    <meta name="twitter:title" content="Pholia — Audiobook and podcast player for Audiobookshelf">
+    <meta name="twitter:description" content="Plays the audiobooks and podcasts on your own Audiobookshelf server, in a browser or from your home screen. It keeps your place, works offline, and helps you find your way back when you’ve dozed off.">
+    <meta name="twitter:image" content="https://pholia.jderrick.app/og.png?v=2">
     <script>
         // The manifest link is written here, by the parser, and not as a
         // static tag: iOS resolves the manifest from the link as parsed and
@@ -107,12 +107,69 @@
         if (localStorage.getItem('pholia_hide_collections') === 'true') {
             document.documentElement.classList.add('hide-collections');
         }
+        // The landing page, before paint: only for a browser that has never
+        // used Pholia, and never in the installed app.
+        (function () {
+            try {
+                var used = ['pholia_server', 'pholia_username', 'pholia_token', 'pholia_session', 'pholia_passkey_registered'].some(function (k) { return localStorage.getItem(k); });
+                var installed = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+                if (!used && !installed && !/[?&]server=/.test(location.search) && !/[#&](connect|open-episode)=/.test(location.hash) && !window.__pholiaOpenEpisode) document.documentElement.classList.add('newcomer');
+            } catch (e) {}
+        })();
     </script>
 </head>
 <body>
     <div id="app">
         <!-- Login screen -->
         <div id="login-screen" class="screen active">
+            <!-- The landing page: only for someone who has never used Pholia in
+                 this browser (html.newcomer, set in <head>). Everybody else
+                 gets the sign-in form alone. -->
+            <div class="landing">
+                <header class="ld-top">
+                    <img src="icons/icon-192.png" alt="" width="36" height="36"><b>Pholia</b>
+                    <a class="ld-btn ld-quiet" href="#login-form" data-ld-signin>Sign in</a>
+                </header>
+                <section class="ld-hero">
+                    <div>
+                        <h1>Your audiobooks, right where you left them.</h1>
+                        <p>Pholia plays the audiobooks and podcasts on your own Audiobookshelf server. Use it in a browser, or put it on your home screen and it works like any other app.</p>
+                        <div class="ld-row"><a class="ld-btn" href="#login-form" data-ld-signin>Sign in to your server</a><a class="ld-link" href="#ld-need" data-ld-need>What you’ll need</a></div>
+                    </div>
+                    <img class="ld-phone" src="landing/player.webp" width="804" height="1748" loading="lazy" alt="The player: a large cover, the chapter, a progress bar and big buttons">
+                </section>
+                <section class="ld-pair">
+                    <img class="ld-phone" src="landing/dozed.webp" width="804" height="1748" loading="lazy" alt="The Listen page after the sleep timer stopped a book, with buttons to go back five minutes, fifteen minutes or to the chapter’s start">
+                    <div>
+                        <h2>Fell asleep? Find your way back.</h2>
+                        <p>Set a sleep timer for some minutes, or for the end of the chapter. In the morning Pholia remembers where it stopped and offers to go back five minutes, fifteen, or to the start of the chapter.</p>
+                        <p>Everything else you’ve started is on the same page, one tap from playing.</p>
+                    </div>
+                </section>
+                <section class="ld-pair ld-flip">
+                    <img class="ld-phone" src="landing/library.webp" width="804" height="1748" loading="lazy" alt="A library of audiobook covers with progress bars">
+                    <div>
+                        <h2>Your whole library, with you.</h2>
+                        <p>Browse by book, series, author or collection. Download what you want to your phone and it plays without a connection, then catches up with your server when you’re back online.</p>
+                        <p>Your place is kept on the server, so you can stop on your phone and carry on at your desk.</p>
+                    </div>
+                </section>
+                <section class="ld-ads">
+                    <h2>See the ads coming.</h2>
+                    <p>With <a href="https://rhapsode.jderrick.app/" target="_blank" rel="noopener">Rhapsode</a> as your server, Pholia can mark the ads in a podcast right on its progress bar, and skip them for you. Episodes can have chapters and a transcript that follows along.</p>
+                    <div class="ld-bar" role="img" aria-label="A progress bar with three ads marked on it"><i></i><s style="left:3%;width:4%"></s><s style="left:52%;width:7%"></s><s style="left:81%;width:5%"></s></div>
+                    <div class="ld-bar-key"><span>24:10</span><span class="ld-key">Ads</span><span>-38:45</span></div>
+                </section>
+                <section class="ld-need" id="ld-need">
+                    <h2>What you’ll need</h2>
+                    <ol>
+                        <li><b>An Audiobookshelf server.</b> Pholia is only the player: the books and podcasts are yours, on a server you or a friend runs. <a href="https://www.audiobookshelf.org/" target="_blank" rel="noopener">More about Audiobookshelf</a></li>
+                        <li><b>An https address for it</b> that your phone can reach.</li>
+                        <li><b>Permission for this site to talk to it.</b> On a standard Audiobookshelf server, that means starting it with <code>ALLOW_CORS=1</code>. Rhapsode needs nothing.</li>
+                    </ol>
+                    <p class="ld-install">To keep it on an iPhone, open this page in Safari, tap Share, then Add to Home Screen.</p>
+                </section>
+            </div>
             <div class="login-container">
                 <h1>Pholia</h1>
                 <p class="subtitle">Audiobookshelf Client</p>

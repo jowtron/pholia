@@ -4,7 +4,7 @@
 
 A static-HTML/CSS/JS Audiobookshelf client — installable as a PWA, deployed to Cloudflare Pages, no build step.
 
-Live: [pholia.pages.dev](https://pholia.pages.dev) (older URL `cadence-6re.pages.dev` still resolves)
+Live: [pholia.jderrick.app](https://pholia.jderrick.app)
 
 ## Features
 

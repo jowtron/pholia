@@ -140,6 +140,47 @@ input[type="checkbox"] { width: 1.15rem; height: 1.15rem; flex-shrink: 0; accent
 .login-forgot { font-size: 0.875rem; margin-top: 0.25rem; }
 .login-forgot a { color: var(--accent); }
 
+/* ── The landing page (html.newcomer, set in <head>) ── */
+.landing { display: none; }
+.newcomer #login-screen.active { display: block; overflow-y: auto; -webkit-overflow-scrolling: touch; background: radial-gradient(90% 640px at 70% -80px, color-mix(in srgb, var(--accent) 20%, transparent), transparent) no-repeat; }
+.newcomer .landing { display: block; max-width: 1040px; margin: 0 auto; padding: 0 24px; user-select: text; -webkit-user-select: text; line-height: 1.55; }
+.newcomer .login-container { padding: 3rem 24px 5rem; }
+.newcomer .login-container h1 { font-size: 0; margin: 0; }
+.newcomer .login-container h1::after { content: 'Sign in'; font-size: 1.9rem; color: var(--text); letter-spacing: -0.02em; }
+.newcomer #login-screen .subtitle { font-size: 0; margin-bottom: 1.4rem; }
+.newcomer #login-screen .subtitle::after { content: 'with the account on your server'; font-size: 1rem; }
+.landing h1 { font-size: clamp(2.3rem, 6.4vw, 4rem); line-height: 1.06; letter-spacing: -0.035em; font-weight: 800; text-wrap: balance; }
+.landing h2 { font-size: clamp(1.6rem, 3.6vw, 2.3rem); line-height: 1.15; letter-spacing: -0.025em; font-weight: 750; text-wrap: balance; }
+.landing p { color: var(--text-muted); font-size: 1.08rem; margin-top: 1rem; max-width: 34em; }
+.landing a:not(.ld-btn) { color: var(--accent); }
+.ld-top { display: flex; align-items: center; gap: 10px; padding: 18px 0; font-size: 1.15rem; }
+.ld-top .ld-btn { margin-left: auto; }
+.ld-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 54px; padding: 0 26px; border-radius: 18px; background: var(--accent-fill); color: var(--on-accent); font-weight: 700; text-decoration: none; }
+.ld-btn.ld-quiet { min-height: 44px; padding: 0 18px; border-radius: 14px; background: none; border: 1px solid var(--border-strong); color: var(--text); font-size: 1rem; font-weight: 600; }
+.ld-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; margin-top: 1.8rem; }
+.ld-link { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
+.landing a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.ld-hero, .ld-pair { display: grid; grid-template-columns: 1.25fr 1fr; gap: 32px 72px; align-items: center; justify-items: center; padding: 40px 0 72px; }
+.ld-pair { grid-template-columns: 1fr 1.25fr; padding: 72px 0; }
+.ld-flip { grid-template-columns: 1.25fr 1fr; }
+.ld-flip img { order: 2; }
+.ld-phone { width: min(300px, 78vw); height: auto; border-radius: 44px; border: 7px solid var(--surface-2); outline: 1px solid var(--border-strong); box-shadow: 0 30px 80px var(--shadow); background: var(--card-bg); }
+.ld-ads, .ld-need { max-width: 720px; margin: 0 auto; padding: 72px 0; }
+.ld-bar { position: relative; height: 12px; border-radius: 6px; margin-top: 2.2rem; background: var(--border-strong); overflow: hidden; }
+.ld-bar i { position: absolute; inset: 0 62% 0 0; background: var(--accent-fill); z-index: 1; }
+.ld-bar s { position: absolute; top: 0; bottom: 0; background: var(--ad); border-radius: 3px; }
+.ld-bar-key { display: flex; justify-content: space-between; margin-top: 10px; color: var(--text-muted); font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.ld-key::before { content: ''; display: inline-block; width: 14px; height: 10px; margin-right: 7px; border-radius: 3px; background: var(--ad); }
+.ld-need ol { margin: 1.4rem 0 0; padding-left: 1.3em; color: var(--text-muted); font-size: 1.08rem; }
+.ld-need li { margin-top: 0.8rem; padding-left: 0.3em; }
+.ld-need li b { color: var(--text); }
+.ld-need code { font-size: 0.92em; color: var(--text); background: var(--surface-2); padding: 2px 6px; border-radius: 6px; }
+@media (max-width: 767px) {
+    .ld-hero, .ld-pair { grid-template-columns: 1fr; padding: 28px 0 52px; }
+    .ld-pair img { order: 2; }
+    .ld-ads, .ld-need { padding: 44px 0; }
+}
+
 /* ── Passkey login button + divider ── */
 .passkey-btn {
     width: 100%; padding: 0.75rem; background: var(--accent-fill); color: var(--on-accent);

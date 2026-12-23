@@ -2,7 +2,7 @@
     "id": "/",
     "name": "Pholia",
     "short_name": "Pholia",
-    "description": "Audiobookshelf & Subsonic client",
+    "description": "Audiobook and podcast player for Audiobookshelf",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0d0f13",

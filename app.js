@@ -444,6 +444,17 @@ const App = {
 
     bindEvents() {
         // Login
+        // The landing page's links: scroll to the form or the list, without
+        // leaving a fragment in the address.
+        document.querySelector('.landing')?.addEventListener('click', e => {
+            const link = e.target.closest('[data-ld-signin], [data-ld-need]');
+            if (!link) return;
+            e.preventDefault();
+            const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+            const signin = link.hasAttribute('data-ld-signin');
+            document.querySelector(signin ? '#login-screen .login-container' : '#ld-need').scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
+            if (signin) document.getElementById('server-url').focus({ preventScroll: true });
+        });
         document.getElementById('login-form').addEventListener('submit', e => {
             e.preventDefault(); this.handleLogin();
         });
@@ -1406,6 +1417,7 @@ const App = {
     },
 
     showMain() {
+        document.documentElement.classList.remove('newcomer');   // signing out shows the form, not the landing page
         document.getElementById('login-screen').classList.remove('active');
         document.getElementById('server-picker').classList.remove('active');
         document.getElementById('main-screen').classList.add('active');
