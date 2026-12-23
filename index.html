@@ -8,7 +8,7 @@
          Liquid Glass's scroll-edge blur over the header (~/Claude_Code/IOS26_TOP_BLUR_FIX.md).
          theme-color paints the bar; App.applyTheme keeps it matching the header. -->
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
-    <meta name="theme-color" content="#1a1a2e">
+    <meta name="theme-color" content="#0d0f13">
     <title>Pholia — Audiobookshelf Client</title>
     <meta name="description" content="A fast, offline-first Audiobookshelf player for the web. Passkey sign-in, chapter-aware playback, and download-for-offline as an installable PWA.">
     <meta property="og:title" content="Pholia — Audiobookshelf Client">
@@ -214,37 +214,26 @@
 
             <!-- Mini player -->
             <div id="player-bar" class="hidden">
-                <div class="pp-scrubber-bg" id="pp-scrubber-bg"></div>
                 <img class="pp-cover" id="pp-cover" src="" alt="">
                 <div class="pp-info" id="pp-info-area">
                     <div class="pp-track" id="pp-track"></div>
-                    <div class="pp-narrator" id="pp-narrator"></div>
+                    <div class="pp-narrator"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M20.6 14.6a.8.8 0 0 0-1-.9A7.2 7.2 0 0 1 10.3 4.4a.8.8 0 0 0-.9-1A8.8 8.8 0 1 0 20.6 14.6z"/></svg><span id="pp-narrator"></span></div>
                 </div>
-                <div class="pp-controls">
-                    <span class="pp-remaining" id="pp-remaining"></span>
-                    <button class="pp-btn" id="pp-play">&#9654;</button>
-                </div>
-                <div class="pp-scrubber">
-                    <input type="range" id="pp-seek" value="0" min="0" max="100" step="0.1" style="font-size:16px">
+                <div class="pp-scrubber rail-wrap">
+                    <div class="rail"><span class="rail-ads" id="pp-rail-ads"></span><i class="rail-fill" id="pp-rail-fill"></i></div>
+                    <input type="range" id="pp-seek" class="rail-input" aria-label="Position" value="0" min="0" max="100" step="0.1" style="font-size:16px">
                 </div>
                 <div class="pp-time" id="pp-time">0:00 / 0:00</div>
-                <button class="pp-btn pp-sleep-btn" id="pp-sleep" title="Sleep timer">
-                    <svg width="24" height="24" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M25 17.79A11 11 0 1 1 13.21 5 8.5 8.5 0 0 0 25 17.79z"/><text x="18" y="12" font-size="6" font-weight="bold" fill="currentColor" stroke="none" font-family="sans-serif">z</text><text x="22" y="8" font-size="7" font-weight="bold" fill="currentColor" stroke="none" font-family="sans-serif">z</text><text x="26" y="3.5" font-size="8" font-weight="bold" fill="currentColor" stroke="none" font-family="sans-serif">z</text></svg>
-                </button>
-                <div class="pp-sleep-menu" id="pp-sleep-menu">
-                    <button data-minutes="1">1 minute</button>
-                    <button data-minutes="15">15 minutes</button>
-                    <button data-minutes="20">20 minutes</button>
-                    <button data-minutes="30">30 minutes</button>
-                    <button data-minutes="45">45 minutes</button>
-                    <button data-minutes="60">1 hour</button>
-                    <button data-minutes="90">1.5 hours</button>
-                    <button data-minutes="chapter">End of chapter</button>
-                    <button data-minutes="episode">End of episode</button>
-                    <button id="pp-sleep-cancel" style="display:none">Cancel timer</button>
+                <button class="pp-btn pp-sleep-btn" id="pp-sleep" title="Sleep timer" aria-label="Sleep timer"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.2A8 8 0 0 1 9.8 4a8 8 0 1 0 10.2 10.2z"/></svg></button>
+                <div class="pp-controls">
+                    <button class="pp-btn pp-play" id="pp-play" aria-label="Play or pause"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M8 5.2v13.6a1 1 0 0 0 1.5.860l11-6.8a1 1 0 0 0 0-1.72l-11-6.8A1 1 0 0 0 8 5.2z"/></svg></button>
                 </div>
-                <div class="pp-sleep-indicator" id="pp-sleep-indicator"></div>
+                <div class="pp-line" aria-hidden="true"><i class="rail-fill" id="pp-line-fill"></i></div>
             </div>
+
+            <!-- After a sleep-timer stop: go back to before you nodded off
+                 (App._paintDoze), until something plays. -->
+            <div id="doze-bar" class="doze hidden"></div>
 
             <!-- Update banner -->
             <div id="update-banner" class="update-banner hidden">
@@ -442,100 +431,99 @@
         </div>
 
         <!-- Fullscreen player -->
-        <div id="fs-player" class="fs-player hidden">
-            <button class="fs-close" id="fs-close" aria-label="Close">&times;</button>
-            <!-- Above the controls: the artwork, or the chapter list in its
-                 place. Swipe between them (App._wireFsSwipe) or use these. -->
-            <div class="fs-views" id="fs-views" role="group" aria-label="Show">
-                <button type="button" id="fs-view-cover" aria-pressed="true">Cover</button>
-                <button type="button" id="fs-view-chapters" aria-pressed="false">Chapters</button>
+        <div id="fs-player" class="fs-player hidden" data-stage="cover" data-pane="chapters">
+            <div class="fs-glow" aria-hidden="true"></div>
+            <div class="fs-col">
+            <div class="fs-top">
+                <button class="fs-ib" id="fs-close" type="button" aria-label="Close player"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></button>
+                <span class="fs-ctx" id="fs-ctx"></span>
+                <button class="fs-ib" id="fs-more" type="button" aria-label="More" aria-haspopup="true" aria-expanded="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle class="f" cx="5.5" cy="12" r="1.7"/><circle class="f" cx="12" cy="12" r="1.7"/><circle class="f" cx="18.5" cy="12" r="1.7"/></svg></button>
+                <div class="fs-menu" id="fs-menu" hidden></div>
             </div>
-            <div class="fs-stage">
-            <div class="fs-scroll">
-                <div class="fs-cover-stack">
-                    <div class="fs-cover-wrap" id="fs-cover-wrap" role="button" tabindex="0" aria-label="Show file info">
-                        <div class="fs-cover-wrap-inner">
-                            <img class="fs-cover fs-cover-face fs-cover-front" id="fs-cover" src="" alt="">
-                            <div class="fs-cover-face fs-cover-back" id="fs-cover-back">
-                                <div class="fs-info-title">File info</div>
-                                <dl class="fs-info-list" id="fs-info-list"></dl>
-                                <div class="fs-info-hint">Tap to flip back</div>
-                            </div>
-                        </div>
+            <!-- Above the controls: the cover, or a list in its place with the
+                 cover shrunk into the corner (App.showFsStage). Swipe between
+                 them (App._wireFsSwipe) or use the bottom row. -->
+            <div class="fs-stage" id="fs-stage">
+                <div class="fs-cover-area" id="fs-cover-area">
+                    <div class="fs-cover-wrap" id="fs-cover-wrap" role="button" tabindex="0" aria-label="Show file details">
+                        <img class="fs-cover" id="fs-cover" src="" alt="">
+                        <div class="fs-nite" id="fs-nite"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M20.6 14.6a.8.8 0 0 0-1-.9A7.2 7.2 0 0 1 10.3 4.4a.8.8 0 0 0-.9-1A8.8 8.8 0 1 0 20.6 14.6z"/></svg><b id="fs-nite-time"></b><span id="fs-nite-text"></span></div>
                     </div>
-                    <div class="fs-description-wrap" id="fs-description-wrap" hidden>
+                    <div class="fs-details" id="fs-details" aria-hidden="true">
+                        <h4 id="fs-details-title">About this book</h4>
+                        <dl class="fs-info-list" id="fs-about-list"></dl>
+                        <div class="fs-marks" id="fs-marks" hidden></div>
                         <div class="fs-description" id="fs-description"></div>
-                        <button class="fs-description-toggle" id="fs-description-toggle" type="button" hidden>Read more</button>
+                        <h4>File</h4>
+                        <dl class="fs-info-list" id="fs-info-list"></dl>
+                        <button class="fs-details-link" id="fs-open-page" type="button"></button>
                     </div>
+                    <div class="doze fs-doze hidden" id="fs-doze"></div>
                 </div>
-            </div>
-            <div class="fs-chapters-panel" id="fs-chapters-panel" aria-hidden="true">
-                <div id="fs-chapter-list" class="fs-chapter-list hidden"></div>
-            </div>
+                <div class="fs-info" id="fs-info">
+                    <div class="fs-title" id="fs-title"></div>
+                    <div class="fs-author" id="fs-author"></div>
+                    <button class="fs-chapter" id="fs-chapter-line" type="button"><span id="fs-chapter"></span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 5 7 7-7 7"/></svg><span class="fs-ads" id="fs-ads" hidden></span></button>
+                </div>
+                <div class="fs-head" id="fs-head"><b id="fs-head-title"></b><span id="fs-head-sub"></span><button type="button" class="fs-now" id="fs-now">Now</button></div>
+                <div class="fs-panel" id="fs-panel" aria-hidden="true">
+                    <div class="fs-pane" id="fs-chapters-panel" data-pane="chapters"><div id="fs-chapter-list" class="fs-chapter-list hidden"></div></div>
+                    <div class="fs-pane" data-pane="transcript"><div id="fs-transcript" class="fs-transcript"></div></div>
+                    <div class="fs-pane" data-pane="queue"><div id="fs-queue" class="fs-queue"></div></div>
+                </div>
             </div>
             <div class="fs-bottom">
-                <div class="fs-title" id="fs-title"></div>
-                <div class="fs-author" id="fs-author"></div>
-                <div class="fs-narrator" id="fs-narrator"></div>
-                <div class="fs-chapter" id="fs-chapter"></div>
-                <div class="fs-marks" id="fs-marks" hidden></div>
-                <div class="fs-progress-summary" id="fs-progress-summary"></div>
-                <div class="fs-scrubber">
-                    <input type="range" id="fs-seek" value="0" min="0" max="100" step="0.1" style="font-size:16px">
+                <div class="fs-scrubber rail-wrap">
+                    <div class="rail"><span class="rail-ads" id="fs-rail-ads"></span><i class="rail-fill" id="fs-rail-fill"></i></div>
+                    <input type="range" id="fs-seek" class="rail-input" aria-label="Position" value="0" min="0" max="100" step="0.1" style="font-size:16px">
                 </div>
                 <div class="fs-time-row">
-                    <span class="fs-time-elapsed" id="fs-elapsed">0:00</span>
-                    <span class="fs-time-remaining" id="fs-remaining">-0:00</span>
+                    <span id="fs-elapsed">0:00</span>
+                    <b id="fs-scope"></b>
+                    <span id="fs-remaining">-0:00</span>
                 </div>
                 <div class="fs-controls">
-                    <button class="fs-btn skip-btn" id="fs-rewind" title="Back">
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="36" height="36" stroke-width="3" stroke="currentColor" fill="none"><polyline points="9.57 15.41 12.17 24.05 20.81 21.44" stroke-linecap="round"/><path d="M12.14,23.94a21.91,21.91,0,1,1-.91,13.25" stroke-linecap="round"/><text x="23" y="40" font-size="14" font-weight="600" fill="currentColor" stroke="none" font-family="sans-serif" id="fs-rewind-text">30</text></svg>
-                    </button>
-                    <button class="fs-btn" id="fs-prev-ch" title="Previous chapter">
-                        <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
-                    </button>
-                    <button class="fs-btn fs-btn-play" id="fs-play">
-                        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-                    </button>
-                    <button class="fs-btn" id="fs-next-ch" title="Next chapter">
-                        <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zm10-12v12h2V6z"/></svg>
-                    </button>
-                    <button class="fs-btn skip-btn" id="fs-forward" title="Forward">
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="36" height="36" stroke-width="3" stroke="currentColor" fill="none"><polyline points="54.43 15.41 51.83 24.05 43.19 21.44" stroke-linecap="round"/><path d="M51.86,23.94a21.91,21.91,0,1,0,.91,13.25" stroke-linecap="round"/><text x="23" y="40" font-size="14" font-weight="600" fill="currentColor" stroke="none" font-family="sans-serif" id="fs-forward-text">30</text></svg>
-                    </button>
+                    <button class="fs-btn fs-btn-ch" id="fs-prev-ch" title="Previous chapter" aria-label="Previous chapter"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M19 6.3v11.4a.8.8 0 0 1-1.25.660L9 12.66a.8.8 0 0 1 0-1.32l8.75-5.7A.8.8 0 0 1 19 6.3z"/><rect class="f" x="5" y="5.5" width="2.6" height="13" rx="1"/></svg></button>
+                    <button class="fs-btn skip-btn" id="fs-rewind" title="Back" aria-label="Skip back"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5A7.5 7.5 0 1 1 4.5 13"/><path d="M14.6 2.8 11.4 5.5l3.2 2.7"/><text x="12" y="15.6" text-anchor="middle" id="fs-rewind-text">30</text></svg></button>
+                    <button class="fs-btn fs-btn-play" id="fs-play" aria-label="Play or pause"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M8 5.2v13.6a1 1 0 0 0 1.5.860l11-6.8a1 1 0 0 0 0-1.72l-11-6.8A1 1 0 0 0 8 5.2z"/></svg></button>
+                    <button class="fs-btn skip-btn" id="fs-forward" title="Forward" aria-label="Skip forward"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5A7.5 7.5 0 1 0 19.5 13"/><path d="M9.4 2.8l3.2 2.7-3.2 2.7"/><text x="12" y="15.6" text-anchor="middle" id="fs-forward-text">30</text></svg></button>
+                    <button class="fs-btn fs-btn-ch" id="fs-next-ch" title="Next chapter" aria-label="Next chapter"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M5 6.3v11.4a.8.8 0 0 0 1.25.660L15 12.66a.8.8 0 0 0 0-1.32l-8.75-5.7A.8.8 0 0 0 5 6.3z"/><rect class="f" x="16.4" y="5.5" width="2.6" height="13" rx="1"/></svg></button>
                 </div>
-                <div class="fs-extras">
-                <div class="fs-extras-mid">
-                <div class="fs-sleep-wrap">
-                    <button class="fs-sleep-btn" id="fs-sleep">
-                        <svg width="28" height="28" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M25 17.79A11 11 0 1 1 13.21 5 8.5 8.5 0 0 0 25 17.79z"/><text x="18" y="12" font-size="6" font-weight="bold" fill="currentColor" stroke="none" font-family="sans-serif">z</text><text x="22" y="8" font-size="7" font-weight="bold" fill="currentColor" stroke="none" font-family="sans-serif">z</text><text x="26" y="3.5" font-size="8" font-weight="bold" fill="currentColor" stroke="none" font-family="sans-serif">z</text></svg>
-                    </button>
-                    <span class="fs-sleep-indicator" id="fs-sleep-indicator"></span>
-                    <div class="fs-sleep-menu" id="fs-sleep-menu">
-                            <button data-minutes="1">1 minute</button>
-                        <button data-minutes="15">15 minutes</button>
-                        <button data-minutes="20">20 minutes</button>
-                        <button data-minutes="30">30 minutes</button>
-                        <button data-minutes="45">45 minutes</button>
-                        <button data-minutes="60">1 hour</button>
-                        <button data-minutes="90">1.5 hours</button>
-                        <button data-minutes="chapter">End of chapter</button>
-                        <button data-minutes="episode">End of episode</button>
-                        <button id="fs-sleep-cancel" style="display:none">Cancel timer</button>
-                    </div>
-                </div>
-                <!-- AirPlay (Safari only): shown by Player.setupAirPlay while a
-                     speaker is in range. -->
-                <button class="fs-airplay-btn" id="fs-airplay" type="button" title="AirPlay" aria-label="Play on another speaker" hidden>
-                    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5.64 17.36A9 9 0 1 1 18.36 17.36"/><path d="M8.46 14.54A5 5 0 1 1 15.54 14.54"/><path d="M12 15l5 6H7z" fill="currentColor" stroke="none"/></svg>
-                </button>
-                </div>
-                <!-- A podcast episode whose feed has a transcript: opens the
-                     episode's page on it (Player.updateUI shows it). -->
-                <button class="fs-pill hidden" id="fs-open-transcript" type="button">Transcript &rsaquo;</button>
+                <div class="fs-ext" id="fs-ext">
+                    <button type="button" id="fs-speed"><span class="fs-spd" id="fs-speed-val">1×</span><span>Speed</span></button>
+                    <button type="button" id="fs-sleep"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.2A8 8 0 0 1 9.8 4a8 8 0 1 0 10.2 10.2z"/></svg><span id="fs-sleep-indicator">Sleep</span></button>
+                    <button type="button" id="fs-view-chapters" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7h11M9 12h11M9 17h11"/><circle class="f" cx="4.5" cy="7" r="1.2"/><circle class="f" cx="4.5" cy="12" r="1.2"/><circle class="f" cx="4.5" cy="17" r="1.2"/></svg><span>Chapters</span></button>
+                    <!-- Only for an episode that has one (Player.updateUI). -->
+                    <button type="button" id="fs-view-transcript" aria-pressed="false" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h9"/></svg><span>Transcript</span></button>
+                    <!-- Safari only; dimmed while no speaker is in range
+                         (Player.setupAirPlay), so the row never shifts. -->
+                    <button type="button" id="fs-airplay" title="AirPlay" aria-label="Play on another speaker" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17H5.5A1.5 1.5 0 0 1 4 15.5v-9A1.5 1.5 0 0 1 5.5 5h13A1.5 1.5 0 0 1 20 6.5v9a1.5 1.5 0 0 1-1.5 1.5H17"/><path class="f" d="m12 14.5 4.5 5.5h-9z"/></svg><span>AirPlay</span></button>
+                    <button type="button" id="fs-view-queue" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h11M4 12h11M4 17h7"/><path class="f" d="M16 14.2v6l5-3z"/></svg><span>Up next</span></button>
                 </div>
             </div>
+            </div>
         </div>
+
+        <!-- The sleep choices: over the player's bottom row, or above the mini
+             player when its moon was tapped (App.openTray). Each shows when it
+             would stop (App._paintSleepTray). -->
+        <div id="tray-scrim" class="hidden"></div>
+        <div id="sleep-tray" class="tray" role="group" aria-label="Sleep timer" aria-hidden="true">
+            <button type="button" class="tray-more" id="sleep-more5" hidden>5 more minutes</button>
+            <div class="tray-row">
+                <button type="button" data-sleep="off" class="tray-off">Off</button>
+                <button type="button" data-sleep="15"><span>15<i>min</i></span><small></small></button>
+                <button type="button" data-sleep="30"><span>30<i>min</i></span><small></small></button>
+                <button type="button" data-sleep="45"><span>45<i>min</i></span><small></small></button>
+                <button type="button" data-sleep="60"><span>60<i>min</i></span><small></small></button>
+            </div>
+            <div class="tray-row tray-ends">
+                <button type="button" data-sleep="chapter"><span>End of chapter</span><small></small></button>
+                <button type="button" data-sleep="chapter2"><span>Chapter after</span><small></small></button>
+                <button type="button" data-sleep="episode"><span>End of episode</span><small></small></button>
+            </div>
+        </div>
+        <div id="speed-tray" class="tray" role="group" aria-label="Playback speed" aria-hidden="true"></div>
     </div>
 
     <script src="api.js?v=dev"></script>

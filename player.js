@@ -29,8 +29,9 @@ const Player = {
             fsCover.addEventListener('load', () => {
                 const ar = fsCover.naturalWidth && fsCover.naturalHeight ? fsCover.naturalWidth / fsCover.naturalHeight : 1;
                 fsWrap.style.setProperty('--cover-ar', ar.toFixed(4));
+                App?._layoutFsCover?.();
             });
-            fsCover.addEventListener('error', () => fsWrap.style.setProperty('--cover-ar', '1'));
+            fsCover.addEventListener('error', () => { fsWrap.style.setProperty('--cover-ar', '1'); App?._layoutFsCover?.(); });
         }
         this.audio.addEventListener('timeupdate', () => this.onTimeUpdate());
         this.audio.addEventListener('ended', () => this.onTrackEnded());
@@ -180,11 +181,15 @@ const Player = {
         const a = this.audio;
         if (!btn || typeof a.webkitShowPlaybackTargetPicker !== 'function'
             || !window.WebKitPlaybackTargetAvailabilityEvent) return;
+        // The button keeps its place in the bottom row and is dimmed until a
+        // speaker is in range, so the row never shifts under a thumb.
+        btn.hidden = false;
+        btn.disabled = true;
         // Listening for availability is what starts WebKit looking for
         // speakers; it answers straight away and again whenever one comes or
         // goes.
         a.addEventListener('webkitplaybacktargetavailabilitychanged', (e) => {
-            btn.hidden = e.availability !== 'available';
+            btn.disabled = e.availability !== 'available';
             this._logAirPlay({ ev: 'airplay-available', v: e.availability });
         });
         // NO "playing to a speaker" highlight, on purpose. Both signals a page
@@ -611,7 +616,7 @@ const Player = {
         // ad it is inside (2026-11-09: the pre-roll played with only the
         // button showing).
         Promise.resolve(App?._analysisFor ? App._analysisFor(item, a) : a)
-            .then(ok => { if (this.item === item) { this._analysis = ok || null; this._adLate = !!ok; } })
+            .then(ok => { if (this.item === item) { this._analysis = ok || null; this._adLate = !!ok; this.updateUI(); } })
             .catch(() => {});
     },
     _adPlan() {
@@ -1362,8 +1367,14 @@ const Player = {
     // books and episodes (2026-11-23: Amy found per-chapter bars on podcasts
     // confusing, where chapters are often a few minutes long).
     barScope() {
-        const key = this.item?.episodeId ? 'pholia_bar_episode' : 'pholia_bar_book';
-        return localStorage.getItem(key) === 'whole' ? 'whole' : 'chapter';
+        return this.barSetting(this.item?.episodeId ? 'episode' : 'book');
+    },
+    // Unset, an episode's bar spans all of it (Lamplight, 2026-12-24): that is
+    // where its ads can be seen coming, and an ad is usually a chapter of its
+    // own, so a per-chapter bar hardly ever shows one. A book's is the chapter.
+    barSetting(kind) {
+        const v = localStorage.getItem('pholia_bar_' + kind);
+        return v === 'whole' || v === 'chapter' ? v : kind === 'episode' ? 'whole' : 'chapter';
     },
     getBarProgress() {
         if (this.barScope() === 'chapter') return this.getChapterProgress();
@@ -1476,33 +1487,52 @@ const Player = {
         this.loadTime(ch.start + pct * (ch.end - ch.start));
     },
 
-    setSpeed(rate) { this.audio.playbackRate = rate; localStorage.setItem('pholia_speed', rate); this._updatePositionState(); },
+    setSpeed(rate) { this.audio.playbackRate = rate; localStorage.setItem('pholia_speed', rate); this._updatePositionState(); this.updateUI(); },
 
     // ── Sleep timer ──
+    // What is running, for the tray's highlight: minutes, 'chapter',
+    // 'chapter2' or 'episode'; null when off.
+    sleepChoice: null,
+    // "Chapter after": the first chapter whose end counts (onTimeUpdate).
+    _sleepFromChapter: null,
     SLEEP_REWIND_S: 5,
 
     startSleep(minutes) {
         this.clearSleep();
-        if (minutes === 'chapter') { this.sleepEndOfChapter = true; this.setSleepActive(true); this.setSleepDisplay('Chapter'); return; }
+        this.sleepChoice = minutes;
+        if (minutes === 'chapter' || minutes === 'chapter2') {
+            this.sleepEndOfChapter = true;
+            if (minutes === 'chapter2') { this.getCurrentChapter(); this._sleepFromChapter = this.currentChapterIndex + 1; }
+            this.paintSleep();
+            return;
+        }
         // Stops at the end of the episode instead of going on to the next
         // one: App._nextQueued answers null while it is set.
-        if (minutes === 'episode') { this.sleepEndOfEpisode = true; this.setSleepActive(true); this.setSleepDisplay('Episode'); return; }
+        if (minutes === 'episode') { this.sleepEndOfEpisode = true; this.paintSleep(); return; }
         this.sleepEndTime = Date.now() + minutes * 60000;
         this.sleepTimerId = setInterval(() => {
-            const remaining = this.sleepEndTime - Date.now();
-            if (remaining <= 0) {
+            if (this.sleepEndTime - Date.now() <= 0) {
                 clearInterval(this.sleepTimerId); this.sleepTimerId = null;
                 this._finishSleep();
                 return;
             }
-            const m = Math.floor(remaining / 60000);
-            const s = Math.floor((remaining % 60000) / 1000);
-            this.setSleepDisplay(m + ':' + (s < 10 ? '0' : '') + s);
+            this.paintSleep();
         }, 1000);
-        this.setSleepActive(true);
+        this.paintSleep();
+    },
+
+    // Five more minutes than there were. A chapter or episode timer turns
+    // into a timed one: its end plus five minutes is past that end.
+    extendSleep(minutes = 5) {
+        if (!this.sleepActive()) return;
+        if (this.sleepEndTime) { this.sleepEndTime += minutes * 60000; this.sleepChoice = 'more'; this.paintSleep(); return; }
+        this.startSleep(this.sleepRemaining() / 60 + minutes);
+        this.sleepChoice = 'more';
     },
 
     _finishSleep() {
+        // Run out while already paused: nobody was sent to sleep by it.
+        if (!this.audio.paused) this._recordSleepStop();
         this.pause();
         const target = Math.max(0, this.audio.currentTime - this.SLEEP_REWIND_S);
         this._logSeekCall('sleep-rewind', target);
@@ -1513,31 +1543,82 @@ const Player = {
     clearSleep() {
         if (this.sleepTimerId) { clearInterval(this.sleepTimerId); this.sleepTimerId = null; }
         this.sleepEndTime = null; this.sleepEndOfChapter = false; this.sleepEndOfEpisode = false;
-        this.setSleepActive(false); this.setSleepDisplay('');
+        this.sleepChoice = null; this._sleepFromChapter = null;
+        this.paintSleep();
     },
 
-    setSleepActive(active) {
-        document.getElementById('pp-sleep')?.classList.toggle('active', active);
-        document.getElementById('fs-sleep')?.classList.toggle('active', active);
-        const cancel1 = document.getElementById('pp-sleep-cancel');
-        const cancel2 = document.getElementById('fs-sleep-cancel');
-        if (cancel1) cancel1.style.display = active ? 'block' : 'none';
-        if (cancel2) cancel2.style.display = active ? 'block' : 'none';
+    sleepActive() { return !!(this.sleepEndTime || this.sleepEndOfChapter || this.sleepEndOfEpisode); },
+
+    // Seconds on the clock (not in the audio) until the timer stops it.
+    sleepRemaining() {
+        if (this.sleepEndTime) return Math.max(0, (this.sleepEndTime - Date.now()) / 1000);
+        if (this.sleepEndOfEpisode) return this.secondsUntil(this.sleepPoint('episode'));
+        if (this.sleepEndOfChapter) return this.secondsUntil(this.sleepPoint('chapter', this._sleepFromChapter));
+        return 0;
+    },
+    // Where in the audio a choice stops; null when there is no such place
+    // (no chapters, no chapter after this one).
+    sleepPoint(choice, from = null) {
+        if (choice === 'episode') return this._skipPoints()?.end || this.getTotalDuration();
+        if (!this.chapters.length) return null;
+        this.getCurrentChapter();
+        const i = Math.max(this.currentChapterIndex + (choice === 'chapter2' ? 1 : 0), from ?? 0);
+        if (i >= this.chapters.length) return null;
+        return this.chapters[i + 1]?.start ?? this.getTotalDuration();
+    },
+    // How long until the playhead gets there: at the speed it plays at, and
+    // without the ads it will skip by itself.
+    secondsUntil(t) {
+        const gt = this.getGlobalTime();
+        let s = Math.max(0, (t || 0) - gt);
+        for (const ad of this._adPlan()?.auto || []) s -= Math.max(0, Math.min(ad.end, t) - Math.max(ad.start, gt));
+        return Math.max(0, s) / (this.audio.playbackRate || 1);
+    },
+    paintSleep() {
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        App?.paintSleep?.();
+        this.updateUI();   // the mini player's line
     },
 
-    setSleepDisplay(txt) {
-        const el1 = document.getElementById('pp-sleep-indicator');
-        const el2 = document.getElementById('fs-sleep-indicator');
-        if (el1) { el1.textContent = txt; el1.classList.toggle('active', !!txt); }
-        if (el2) el2.textContent = txt;
+    // Where the timer stopped it, for "Dozed off?" (App._paintDoze). Kept in
+    // localStorage, because iOS has often thrown the page away by morning;
+    // the next play drops it (setPlaying).
+    _sleepStopKey() { return `pholia_sleep_stop:${ABS.serverUrl}`; },
+    _recordSleepStop() {
+        const item = this.item;
+        if (!item) return;
+        const t = this.getGlobalTime();
+        const ch = this.getCurrentChapter();
+        // Stopped at a chapter's very end: the chapter meant is that one.
+        try {
+            localStorage.setItem(this._sleepStopKey(), JSON.stringify({
+                itemId: item.id, episodeId: item.episodeId || null, title: item.media?.metadata?.title || '',
+                t, chapterStart: ch ? ch.start : null, at: Date.now(),
+            }));
+        } catch {}
+        App?._paintDoze?.();
+    },
+    sleepStop() {
+        try { return JSON.parse(localStorage.getItem(this._sleepStopKey()) || 'null'); } catch { return null; }
+    },
+    clearSleepStop() {
+        if (localStorage.getItem(this._sleepStopKey()) === null) return;
+        localStorage.removeItem(this._sleepStopKey());
+        App?._paintDoze?.();
     },
 
     setPlaying(playing) {
         this.isPlaying = playing;
-        const playSvg = '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
-        const pauseSvg = '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6zm8 0h4v16h-4z"/></svg>';
-        document.getElementById('pp-play').innerHTML = playing ? '\u275A\u275A' : '\u25B6';
-        document.getElementById('fs-play').innerHTML = playing ? pauseSvg : playSvg;
+        if (playing) this.clearSleepStop();
+        const icon = playing
+            ? '<rect class="f" x="6.5" y="5" width="4" height="14" rx="1.2"/><rect class="f" x="13.5" y="5" width="4" height="14" rx="1.2"/>'
+            : '<path class="f" d="M8 5.2v13.6a1 1 0 0 0 1.5.86l11-6.8a1 1 0 0 0 0-1.72l-11-6.8A1 1 0 0 0 8 5.2z"/>';
+        document.getElementById('fs-player').classList.toggle('is-paused', !playing);
+        for (const id of ['pp-play', 'fs-play']) {
+            const btn = document.getElementById(id);
+            btn.innerHTML = `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>`;
+            btn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+        }
         App?.paintPlayingEpisode?.();
     },
 
@@ -1569,7 +1650,9 @@ const Player = {
         }
         if (this.sleepEndOfChapter) {
             const next = this.chapters[this.currentChapterIndex + 1];
-            if (next && next.start - this.getGlobalTime() <= 0.5) {
+            // "Chapter after": not this one's end yet.
+            const wait = this._sleepFromChapter != null && this.currentChapterIndex < this._sleepFromChapter;
+            if (!wait && next && next.start - this.getGlobalTime() <= 0.5) {
                 this.sleepEndOfChapter = false;
                 this._finishSleep();
             }
@@ -1655,6 +1738,7 @@ const Player = {
             // A finished episode: tidy its offline copy, fetch the next for
             // shows kept downloaded (App.onEpisodeFinished).
             if (item?.episodeId) App?.onEpisodeFinished?.(item);
+            else if (this.sleepEndOfChapter) this.clearSleep();   // a book's last chapter
         }
     },
 
@@ -1690,38 +1774,44 @@ const Player = {
         };
 
         const title = this.item.media?.metadata?.title || 'Unknown';
-        const author = this.item.media?.metadata?.authorName || '';
-        const narrator = this.item.media?.metadata?.narratorName || '';
+        const md = this.item.media?.metadata || {};
+        const author = md.authorName || (Array.isArray(md.authors) ? md.authors.map(a => a?.name).filter(Boolean).join(', ') : '');
         const cover = ABS.coverUrl(this.item.id);
         const elapsedTxt = formatTime(chp.elapsed);
         const remTxt = '-' + formatTime(chp.remaining);
-        const chLabel = ch ? `Ch. ${this.currentChapterIndex + 1}: ${ch.title}` : '';
-        const progStr = chp.progress + '%';
+        const isEp = !!this.item.episodeId;
+        const chNo = this.currentChapterIndex + 1;
+        const chLabel = ch ? `${isEp ? 'Part' : 'Ch.'} ${chNo} of ${this.chapters.length} · ${ch.title}` : '';
 
         // Mini player
         setText('pp-track', title);
-        setText('pp-narrator', ch?.title || '');
+        // Which chapter; with the sleep timer running, how long is left first.
+        const where = ch ? `Ch. ${chNo}` : author;
+        setText('pp-narrator', this.sleepActive() ? `Sleep in ${formatTime(this.sleepRemaining())}${where ? ' · ' + where : ''}` : ch?.title || author);
         setSrc('pp-cover', cover);
         setText('pp-time', elapsedTxt + ' / ' + formatTime(chp.duration));
-        setText('pp-remaining', remTxt);
-        if (last['pp-scrubber-bg'] !== progStr) {
-            last['pp-scrubber-bg'] = progStr;
-            const el = document.getElementById('pp-scrubber-bg');
-            if (el) el.style.width = progStr;
-        }
-        const ppSeek = document.getElementById('pp-seek');
-        if (!ppSeek.dataset.dragging) ppSeek.value = chp.progress;
+        // The rails: moved, never resized.
+        const setFill = (id) => {
+            const input = document.getElementById(id === 'pp' ? 'pp-seek' : 'fs-seek');
+            if (input.dataset.dragging) return;
+            input.value = chp.progress;
+            this.paintRail(id, chp.progress);
+        };
+        setFill('pp');
+        const line = `translateX(${(Math.min(100, Math.max(0, chp.progress)) - 100).toFixed(2)}%)`;
+        if (last['pp-line'] !== line) { last['pp-line'] = line; document.getElementById('pp-line-fill').style.transform = line; }
+        this._paintRailAds();
 
         // Fullscreen player
         setSrc('fs-cover', cover);
         setText('fs-title', title);
         // An episode's title opens its page, and Transcript shows when the
         // feed has one (App.openEpisodeById).
-        const epLinks = (this.item.episodeId ? 'ep' : '') + (this.item.episodeId && this.item.media?.transcripts?.length && App?.isShim ? '+tr' : '');
+        const epLinks = (this.item.episodeId ? 'ep' : '') + (App?._fsHasTranscript?.() ? '+tr' : '');
         if (last['fs-ep-links'] !== epLinks) {
             last['fs-ep-links'] = epLinks;
             document.getElementById('fs-title')?.classList.toggle('is-link', !!this.item.episodeId);
-            document.getElementById('fs-open-transcript')?.classList.toggle('hidden', !epLinks.includes('+tr'));
+            document.getElementById('fs-view-transcript').hidden = !epLinks.includes('+tr');
         }
         // The fullscreen player showed the AUTHOR in the narrator's slot and
         // had no author line of its own. Now: authors on their own line,
@@ -1767,8 +1857,12 @@ const Player = {
                 }
             }
         }
-        setText('fs-narrator', narrator ? 'Narrated by ' + narrator : '');
         setText('fs-chapter', chLabel);
+        setText('fs-head-title', title);
+        setText('fs-head-sub', author);
+        setText('fs-ctx', App?._playingLibraryName?.() || '');
+        setText('fs-scope', this.barScope() === 'chapter' && ch ? `${isEp ? 'Part' : 'Chapter'} ${chNo}` : isEp ? 'Whole episode' : 'Whole book');
+        setText('fs-speed-val', (this.audio.playbackRate || 1) + '×');
         // The episode's chapter and ad marks, as on its row in a list.
         const ma = this.item.episodeId ? this.item.media?.analysis || null : null;
         const mh = this.item.episodeId ? this.item.media?.audioHost || null : null;
@@ -1786,10 +1880,8 @@ const Player = {
         setText('fs-remaining', remTxt);
 
         const bookPct = dur > 0 ? Math.round((gt / dur) * 100) : 0;
-        setText('fs-progress-summary', `${bookPct}% of ${this.item.episodeId ? 'episode' : 'book'} \u2022 ${formatTime(gt)} / ${formatTime(dur)}`);
-
-        const fsSeek = document.getElementById('fs-seek');
-        if (!fsSeek.dataset.dragging) fsSeek.value = chp.progress;
+        setText('fs-about-progress', `${bookPct}% · ${formatTime(gt)} of ${formatTime(dur)}`);
+        setFill('fs');
 
         // Update any visible chapter list progress fills (FS player + detail view)
         const updateChapterItems = (items, attrName) => {
@@ -1813,15 +1905,49 @@ const Player = {
         document.getElementById('fs-player').classList.toggle('no-chapters', !hasCh);
         // The list can be up while a queue moves to the next episode.
         if (fsCh && !fsCh.classList.contains('hidden') && fsCh.dataset.key !== App?._fsChaptersKey?.()) {
-            if (hasCh) App?.renderFsChapters?.(); else App?.showFsChapters?.(false);
+            if (hasCh) App?.renderFsChapters?.(); else App?.showFsStage?.('cover');
         }
-        if (fsCh && !fsCh.classList.contains('hidden'))
+        if (fsCh && !fsCh.classList.contains('hidden')) {
             updateChapterItems(fsCh.querySelectorAll('.tracklist-item[data-index]'), 'index');
+            App?._paintFsChapters?.(gt);
+        }
+        App?._paintFsStage?.();
+        if (this.sleepActive()) App?.paintSleep?.();
         // Detail view chapter list (data-index items inside #content)
         const detailItems = document.querySelectorAll('#content .tracklist-item[data-index]');
         if (detailItems.length) updateChapterItems(detailItems, 'index');
         // An episode's row in whatever list is showing.
         App?.paintPlayingEpisode?.();
+    },
+
+    // The fill of one rail ('pp' or 'fs') at a percentage.
+    paintRail(which, pct) {
+        const v = `translateX(${(Math.min(100, Math.max(0, pct)) - 100).toFixed(3)}%)`;
+        if (this._lastUI[which + '|fill'] === v) return;
+        this._lastUI[which + '|fill'] = v;
+        document.getElementById(which + '-rail-fill').style.transform = v;
+    },
+
+    // The ads, drawn on the rails where they are in what the rail spans
+    // (barScope: this chapter, or all of it). From _analysis, the one checked
+    // against the file playing, never the item's own copy. Redrawn only when
+    // the span or the list changes.
+    _paintRailAds() {
+        const plan = this._adPlan();
+        const ch = this.barScope() === 'chapter' ? this.getCurrentChapter() : null;
+        const from = ch ? ch.start : 0;
+        const span = (ch ? ch.end : this.getTotalDuration()) - from;
+        const ads = plan ? [...plan.auto, ...plan.offer] : [];
+        const key = ads.length && span > 0 ? `${this.item.episodeId}|${this._analysis.size}|${plan.auto.length}/${ads.length}|${from}|${Math.round(span)}` : '';
+        if (this._lastUI.railAds === key) return;
+        this._lastUI.railAds = key;
+        let html = '';
+        if (key) for (const ad of ads) {
+            const a = Math.max(0, (ad.start - from) / span), b = Math.min(1, (ad.end - from) / span);
+            if (b > a) html += `<s style="left:${(a * 100).toFixed(3)}%;width:${((b - a) * 100).toFixed(3)}%"></s>`;
+        }
+        for (const id of ['pp-rail-ads', 'fs-rail-ads']) document.getElementById(id).innerHTML = html;
+        App?._paintAdCount?.(plan);
     },
 
     updateMediaSession() {

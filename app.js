@@ -616,41 +616,64 @@ const App = {
 
         // Mini player
         document.getElementById('player-bar').addEventListener('click', e => {
-            if (!e.target.closest('.pp-controls') && !e.target.closest('.pp-sleep-btn') &&
-                !e.target.closest('.pp-sleep-menu') && !e.target.closest('.pp-scrubber')) {
+            if (!e.target.closest('.pp-controls, .pp-sleep-btn, .pp-scrubber')) {
                 this.openFullscreen();
             }
         });
         document.getElementById('pp-play').addEventListener('click', e => { e.stopPropagation(); Player.toggle(); });
 
-        // Mini player scrubber
-        const ppSeek = document.getElementById('pp-seek');
-        ppSeek.addEventListener('mousedown', () => ppSeek.dataset.dragging = 'true');
-        ppSeek.addEventListener('touchstart', () => ppSeek.dataset.dragging = 'true');
-        ppSeek.addEventListener('change', () => {
-            delete ppSeek.dataset.dragging;
-            Player.seekToBarPercent(parseFloat(ppSeek.value));
-        });
-        ppSeek.addEventListener('click', e => e.stopPropagation());
-
-        // Sleep timer (mini)
-        document.getElementById('pp-sleep').addEventListener('click', e => {
-            e.stopPropagation();
-            this._offerSleepEpisode();
-            document.getElementById('pp-sleep-menu').classList.toggle('open');
-        });
-        document.querySelectorAll('#pp-sleep-menu button[data-minutes]').forEach(btn => {
-            btn.addEventListener('click', e => {
-                e.stopPropagation();
-                const val = btn.dataset.minutes;
-                Player.startSleep(/^\d/.test(val) ? parseFloat(val) : val);
-                document.getElementById('pp-sleep-menu').classList.remove('open');
+        // The rails. `dragging` keeps the tick off the knob while it is held.
+        const wireRail = (id, which) => {
+            const el = document.getElementById(id);
+            const hold = () => { el.dataset.dragging = 'true'; };
+            // A press that moved nothing fires no `change`: let go anyway.
+            const release = () => setTimeout(() => { delete el.dataset.dragging; }, 400);
+            el.addEventListener('mousedown', hold);
+            el.addEventListener('touchstart', hold, { passive: true });
+            for (const ev of ['mouseup', 'touchend', 'touchcancel']) el.addEventListener(ev, release);
+            el.addEventListener('input', () => {
+                Player.paintRail(which, parseFloat(el.value));
+                if (which === 'fs') document.getElementById('fs-elapsed').textContent = formatTime((el.value / 100) * Player.getBarProgress().duration);
             });
+            el.addEventListener('change', () => {
+                delete el.dataset.dragging;
+                Player.seekToBarPercent(parseFloat(el.value));
+            });
+            el.addEventListener('click', e => e.stopPropagation());
+        };
+        wireRail('pp-seek', 'pp');
+        wireRail('fs-seek', 'fs');
+
+        // The sleep and speed trays (openTray), from either player.
+        document.getElementById('pp-sleep').addEventListener('click', e => { e.stopPropagation(); this.openTray('sleep'); });
+        document.getElementById('fs-sleep').addEventListener('click', () => this.openTray('sleep'));
+        document.getElementById('fs-speed').addEventListener('click', () => this.openTray('speed'));
+        document.getElementById('tray-scrim').addEventListener('click', () => this.closeTray());
+        document.getElementById('sleep-tray').addEventListener('click', e => {
+            const btn = e.target.closest('button');
+            if (!btn) return;
+            const v = btn.dataset.sleep;
+            if (btn.id === 'sleep-more5') Player.extendSleep(5);
+            else if (v === 'off') Player.clearSleep();
+            else Player.startSleep(/^\d/.test(v) && v ? parseFloat(v) : v);
+            this.closeTray();
         });
-        document.getElementById('pp-sleep-cancel').addEventListener('click', e => {
+        document.getElementById('speed-tray').addEventListener('click', e => {
+            const v = e.target.closest('[data-speed]')?.dataset.speed;
+            if (!v) return;
+            Player.setSpeed(parseFloat(v));
+            document.getElementById('setting-speed').value = v;
+            this.closeTray();
+        });
+        for (const id of ['doze-bar', 'fs-doze']) document.getElementById(id).addEventListener('click', e => {
+            const b = e.target.closest('[data-doze]');
+            if (!b) return;
             e.stopPropagation();
-            Player.clearSleep();
-            document.getElementById('pp-sleep-menu').classList.remove('open');
+            if (b.dataset.doze === 'x') Player.clearSleepStop(); else this._dozeBack(b.dataset.doze);
+        });
+        document.addEventListener('keydown', e => {
+            if (e.key !== 'Escape') return;
+            if (this._tray) this.closeTray(); else this._toggleFsMenu(false);
         });
 
         // Fullscreen player
@@ -660,35 +683,6 @@ const App = {
         document.getElementById('fs-forward').addEventListener('click', () => Player.skip(Player.skipDuration, 'fs-forward-btn'));
         document.getElementById('fs-prev-ch').addEventListener('click', () => Player.prevChapter());
         document.getElementById('fs-next-ch').addEventListener('click', () => Player.nextChapter());
-
-        const fsSeek = document.getElementById('fs-seek');
-        fsSeek.addEventListener('mousedown', () => fsSeek.dataset.dragging = 'true');
-        fsSeek.addEventListener('touchstart', () => fsSeek.dataset.dragging = 'true');
-        fsSeek.addEventListener('input', () => {
-            const t = (fsSeek.value / 100) * Player.getBarProgress().duration;
-            document.getElementById('fs-elapsed').textContent = formatTime(t);
-        });
-        fsSeek.addEventListener('change', () => {
-            delete fsSeek.dataset.dragging;
-            Player.seekToBarPercent(parseFloat(fsSeek.value));
-        });
-
-        // FS sleep
-        document.getElementById('fs-sleep').addEventListener('click', () => {
-            this._offerSleepEpisode();
-            document.getElementById('fs-sleep-menu').classList.toggle('open');
-        });
-        document.querySelectorAll('#fs-sleep-menu button[data-minutes]').forEach(btn => {
-            btn.addEventListener('click', () => {
-                const val = btn.dataset.minutes;
-                Player.startSleep(/^\d/.test(val) ? parseFloat(val) : val);
-                document.getElementById('fs-sleep-menu').classList.remove('open');
-            });
-        });
-        document.getElementById('fs-sleep-cancel').addEventListener('click', () => {
-            Player.clearSleep();
-            document.getElementById('fs-sleep-menu').classList.remove('open');
-        });
 
         // FS author → the author's page. Delegated, because the line is
         // rebuilt whenever the playing book changes.
@@ -708,12 +702,26 @@ const App = {
             this.showAuthorDetail(link.dataset.authorId, link.dataset.authorName);
         });
 
-        // FS cover flip — tap cover to show file info on the back
+        // The cover: the file details; with the sleep timer running, five more
+        // minutes (a target you can hit in the dark); shrunk beside a list,
+        // the way back.
         const coverWrap = document.getElementById('fs-cover-wrap');
-        coverWrap.addEventListener('click', () => coverWrap.classList.toggle('is-flipped'));
+        const coverTap = () => {
+            if (this._fsDragged) { this._fsDragged = false; return; }
+            if (this._fsPaneOpen()) this.showFsStage('cover');
+            else if (Player.sleepActive()) Player.extendSleep(5);
+            else this.showFsDetails(true);
+        };
+        coverWrap.addEventListener('click', coverTap);
         coverWrap.addEventListener('keydown', e => {
-            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); coverWrap.classList.toggle('is-flipped'); }
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this._fsDragged = false; coverTap(); }
         });
+        document.getElementById('fs-details').addEventListener('click', e => {
+            if (this._fsDragged) { this._fsDragged = false; return; }
+            if (e.target.closest('a, button') || window.getSelection?.()?.toString()) return;
+            this.showFsDetails(false);
+        });
+        new ResizeObserver(() => this._layoutFsCover()).observe(document.getElementById('fs-cover-area'));
 
         // A timestamp in an episode's notes plays from there (links open in
         // a new tab by themselves, _notesHtml).
@@ -724,28 +732,35 @@ const App = {
             if (Number.isFinite(t)) Player.loadTime(t, 'fs-notes');
         });
 
-        // FS description expand/collapse
-        document.getElementById('fs-description-toggle').addEventListener('click', () => {
-            const d = document.getElementById('fs-description');
-            const btn = document.getElementById('fs-description-toggle');
-            const collapsed = d.classList.toggle('is-collapsed');
-            btn.textContent = collapsed ? 'Read more' : 'Show less';
+        // A podcast episode: its title opens the episode's page.
+        document.getElementById('fs-title').addEventListener('click', () => { if (Player.item?.episodeId) this._openPlayingPage('notes'); });
+        document.getElementById('fs-open-page').addEventListener('click', () => this._openPlayingPage('notes'));
+        document.getElementById('fs-more').addEventListener('click', () => this._toggleFsMenu());
+        document.getElementById('fs-menu').addEventListener('click', e => {
+            const act = e.target.closest('[data-act]')?.dataset.act;
+            if (!act) return;
+            this._toggleFsMenu(false);
+            if (act === 'details') { this.showFsStage('cover'); this.showFsDetails(true); }
+            else if (act === 'page') this._openPlayingPage('notes');
+            else if (act === 'transcript') this._openPlayingPage('transcript');
+            else if (act === 'by') document.querySelector('#fs-author .author-link')?.click();
         });
 
-        // A podcast episode: its title opens the episode's page, and
-        // Transcript opens it on the transcript, which follows the playhead.
-        const openPlayingEpisode = (tab) => {
-            const it = Player.item;
-            if (!it?.episodeId) return;
-            this.closeFullscreen();
-            this.openEpisodeById(it.id, it.episodeId, { tab });
-        };
-        document.getElementById('fs-title').addEventListener('click', () => openPlayingEpisode('notes'));
-        document.getElementById('fs-open-transcript').addEventListener('click', () => openPlayingEpisode('transcript'));
-
-        // Cover | Chapters, above the artwork (see showFsChapters)
-        document.getElementById('fs-view-cover').addEventListener('click', () => this.showFsChapters(false));
-        document.getElementById('fs-view-chapters').addEventListener('click', () => this.showFsChapters(true));
+        // The lists in the cover's place (showFsStage); the button of the one
+        // showing puts the cover back.
+        for (const [id, pane] of [['fs-view-chapters', 'chapters'], ['fs-view-transcript', 'transcript'], ['fs-view-queue', 'queue']]) {
+            document.getElementById(id).addEventListener('click', () => this.showFsStage(this._fsPaneOpen() === pane ? 'cover' : pane));
+        }
+        document.getElementById('fs-chapter-line').addEventListener('click', () => { if (Player.chapters.length) this.showFsStage('chapters'); });
+        this._wireFsTranscript();
+        document.getElementById('fs-queue').addEventListener('click', e => {
+            const i = Number(e.target.closest('[data-q]')?.dataset.q);
+            if (this._fsDragged) { this._fsDragged = false; return; }
+            const q = this._queue, it = q?.items[i];
+            if (!it) return;
+            const show = { id: it.libraryItemId, libraryId: it.libraryItem?.libraryId, media: it.libraryItem?.media || {} };
+            this.playEpisode(it.libraryItemId, it.episodeId, it.episode, show, { queue: { ...q, index: i } });
+        });
         this._wireFsSwipe();
         this._wireContentGestures();
         this._wireInlineSearch();
@@ -778,14 +793,8 @@ const App = {
             }
         });
 
-        // Close sleep menu when clicking elsewhere
         document.addEventListener('click', e => {
-            if (!e.target.closest('.pp-sleep-btn') && !e.target.closest('.pp-sleep-menu')) {
-                document.getElementById('pp-sleep-menu').classList.remove('open');
-            }
-            if (!e.target.closest('.fs-sleep-btn') && !e.target.closest('.fs-sleep-menu')) {
-                document.getElementById('fs-sleep-menu').classList.remove('open');
-            }
+            if (!e.target.closest('#fs-more, #fs-menu')) this._toggleFsMenu(false);
         });
     },
 
@@ -1372,6 +1381,7 @@ const App = {
         // caller runs switchTab('home') straight after this, which empties
         // the nav stack, and the episode page must land on top of it.
         setTimeout(() => this._maybeOpenPendingEpisode(), 0);
+        this._paintDoze();   // the sleep timer's last stop, from before the page was reloaded
     },
 
     // The status bar is painted in theme-color (status-bar-style "default"), so it
@@ -1379,7 +1389,7 @@ const App = {
     applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const meta = document.querySelector('meta[name="theme-color"]');
-        if (meta) meta.setAttribute('content', theme === 'light' ? '#e8e6f0' : '#1a1a2e');
+        if (meta) meta.setAttribute('content', theme === 'light' ? '#f4f0e9' : '#0d0f13');
     },
 
     logout() {
@@ -3773,7 +3783,7 @@ const App = {
         this._refreshPlayedTabs();
         setTimeout(() => this._refreshPlayedTabs(), 5000);
         const next = this._nextQueued(item);
-        if (Player.sleepEndOfChapter || Player.sleepEndOfEpisode) Player.clearSleep();
+        if (Player.sleepEndOfChapter || Player.sleepEndOfEpisode) { Player._recordSleepStop(); Player.clearSleep(); }
         if (next) {
             const show = { id: next.libraryItemId, libraryId: next.libraryItem?.libraryId, media: next.libraryItem?.media || {} };
             this.playEpisode(next.libraryItemId, next.episodeId, next.episode, show,
@@ -8035,8 +8045,8 @@ const App = {
         document.getElementById('setting-keep-played').checked = localStorage.getItem('pholia_keep_played_episodes') === 'true';
         document.getElementById('setting-autoplay-next').checked = localStorage.getItem('pholia_autoplay_next') !== 'false';
         document.getElementById('setting-auto-rewind').checked = localStorage.getItem('pholia_auto_rewind') !== 'false';
-        document.getElementById('setting-bar-episode').value = localStorage.getItem('pholia_bar_episode') === 'whole' ? 'whole' : 'chapter';
-        document.getElementById('setting-bar-book').value = localStorage.getItem('pholia_bar_book') === 'whole' ? 'whole' : 'chapter';
+        document.getElementById('setting-bar-episode').value = Player.barSetting('episode');
+        document.getElementById('setting-bar-book').value = Player.barSetting('book');
         document.getElementById('setting-hide-collections').checked = localStorage.getItem('pholia_hide_collections') === 'true';
         const swExp = localStorage.getItem('pholia_sw_experimental') === 'true';
         document.getElementById('setting-sw-experimental').checked = swExp;
@@ -8322,9 +8332,10 @@ const App = {
         if (!Player.item) return;
         document.getElementById('fs-player').classList.remove('hidden');
         document.body.classList.add('fs-open');
-        document.getElementById('fs-cover-wrap').classList.remove('is-flipped');
-        this._renderFsFileInfo();
-        this._renderFsDescription();
+        this._renderFsDetails();
+        this._layoutFsCover();
+        this.paintSleep();
+        this._paintDoze();
         Player.updateUI();
     },
 
@@ -8377,10 +8388,60 @@ const App = {
             : '<dt style="grid-column:1/-1;color:var(--text-muted);font-style:italic">No file info available</dt>';
     },
 
+    // The card behind the cover: what is playing, its notes, the file.
+    _renderFsDetails() {
+        const item = Player.item;
+        if (!item) return;
+        this._fsDetailsFor = item;
+        const isEp = !!item.episodeId;
+        document.getElementById('fs-details-title').textContent = isEp ? 'About this episode' : 'About this book';
+        document.getElementById('fs-open-page').textContent = isEp ? 'Open the episode page ›' : 'Open the book page ›';
+        this._renderFsAbout();
+        this._renderFsFileInfo();
+        this._renderFsDescription();
+    },
+
+    _renderFsAbout() {
+        const item = Player.item, md = item?.media?.metadata || {};
+        const rows = [];
+        const add = (k, v, cls = '', id = '') => { if (v) rows.push(`<dt>${k}</dt><dd${cls ? ` class="${cls}"` : ''}${id ? ` id="${id}"` : ''}>${esc(String(v))}</dd>`); };
+        if (item.episodeId) {
+            add('Show', md.podcastTitle || md.authorName);
+            if (md.publishedAt) add('Published', new Date(md.publishedAt).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' }));
+        } else {
+            // An expanded item has the lists, a minified one the joined names.
+            const names = (l) => Array.isArray(l) ? l.map(x => typeof x === 'string' ? x : x?.name).filter(Boolean).join(', ') : '';
+            add('Author', md.authorName || names(md.authors));
+            add('Read by', md.narratorName || names(md.narrators));
+            add('Series', md.seriesName || names(md.series));
+            add('Published', md.publishedYear);
+        }
+        if (Player.chapters?.length) add(item.episodeId ? 'Parts' : 'Chapters', Player.chapters.length);
+        const gt = Player.getGlobalTime(), dur = Player.getTotalDuration();
+        add('Progress', `${dur > 0 ? Math.round((gt / dur) * 100) : 0}% · ${formatTime(gt)} of ${formatTime(dur)}`, '', 'fs-about-progress');
+        const plan = Player._adPlan();
+        if (plan) {
+            const n = plan.auto.length, all = n + plan.offer.length;
+            add('Ads', !n ? `${all} found, not skipped` : n === all ? `${all} found, skipped for you` : `${all} found, ${n} skipped for you`, 'is-ad');
+        } else if (item.episodeId && item.media.analysis && !item.media.analysis.ads?.length) add('Ads', 'None found');
+        document.getElementById('fs-about-list').innerHTML = rows.join('');
+    },
+
+    // On the chapter line: how many ads go by themselves (Player._adPlan).
+    _paintAdCount(plan) {
+        const el = document.getElementById('fs-ads');
+        const n = plan?.auto.length || 0, all = n + (plan?.offer.length || 0);
+        el.hidden = !all;
+        if (all) {
+            const ads = `ad${all === 1 ? '' : 's'}`;
+            el.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6.5" r="2.7"/><circle cx="6" cy="17.5" r="2.7"/><path d="M8.3 8 20 17M8.3 16 20 7"/></svg>'
+                + (!n ? `${all} ${ads}` : n === all ? `${n} ${ads} skipped` : `${n} of ${all} ads skipped`);
+        }
+        if (document.body.classList.contains('fs-open') && Player.item) this._renderFsAbout();
+    },
+
     _renderFsDescription() {
-        const wrap = document.getElementById('fs-description-wrap');
         const body = document.getElementById('fs-description');
-        const btn = document.getElementById('fs-description-toggle');
         const md = Player.item?.media?.metadata;
         // An episode whose notes came as a snippet: fetch the rest, then draw again.
         if (md?.descriptionTrimmed && Player.item.episodeId) {
@@ -8395,50 +8456,333 @@ const App = {
                 this._renderFsDescription();
             });
         }
-        const desc = md?.description?.trim();
-        if (!desc) { wrap.hidden = true; return; }
-        wrap.hidden = false;
+        const desc = md?.description?.trim() || '';
         // An episode's notes keep their links and timestamps (2026-11-10:
         // LINUX Unplugged's 52 links were flattened to text here, while the
         // episode page showed them). Books stay plain text.
-        const html = Player.item?.episodeId && md.descriptionHtml
+        const html = desc && Player.item?.episodeId && md.descriptionHtml
             ? this._notesHtml(md.descriptionHtml, Player.item.media?.duration || 0) : '';
         body.classList.toggle('is-rich', !!html);
         if (html) body.innerHTML = html;
         else body.textContent = desc;
-        body.classList.add('is-collapsed');
-        btn.textContent = 'Read more';
-        // Show the toggle only if the text actually overflows the collapsed height
-        requestAnimationFrame(() => {
-            const overflows = body.scrollHeight > body.clientHeight + 2;
-            btn.hidden = !overflows;
-            if (!overflows) body.classList.remove('is-collapsed');
-        });
     },
+
     closeFullscreen() {
-        // Leave the player on its first page, or reopening lands on chapters.
-        this.showFsChapters(false);
+        // Leave the player on its cover, or reopening lands on a list.
+        this.showFsStage('cover');
+        this.closeTray();
+        this._toggleFsMenu(false);
+        // A long transcript is thousands of nodes: not kept for a closed player.
+        this._fsTr = null;
+        document.getElementById('fs-transcript').innerHTML = '';
         document.getElementById('fs-player').classList.add('hidden');
         document.body.classList.remove('fs-open');
     },
 
-    // The chapter list keeps its own `hidden` class because Player's tick
-    // reads it to decide whether the rows are worth repainting — don't drop
-    // it in favour of the panel class alone.
-    showFsChapters(open) {
-        const fs = document.getElementById('fs-player');
-        const list = document.getElementById('fs-chapter-list');
-        const panel = document.getElementById('fs-chapters-panel');
-        fs.classList.toggle('chapters-open', !!open);
-        panel.setAttribute('aria-hidden', open ? 'false' : 'true');
-        document.getElementById('fs-view-cover').setAttribute('aria-pressed', String(!open));
-        document.getElementById('fs-view-chapters').setAttribute('aria-pressed', String(!!open));
-        list.classList.toggle('hidden', !open);
-        if (open) this.renderFsChapters();
+    // The page of what is playing: the episode's (on a tab) or the book's.
+    _openPlayingPage(tab) {
+        const it = Player.item;
+        if (!it) return;
+        this.closeFullscreen();
+        if (it.episodeId) this.openEpisodeById(it.id, it.episodeId, { tab });
+        else this.showItem(it.id);
     },
 
-    // Drag the chapter page in and out with your finger, like turning a page
-    // or switching desktops: the panel tracks the touch 1:1 and settles to
+    _playingLibraryName() {
+        const libs = this.libraries || [];
+        return (libs.find(l => l.id === Player.item?.libraryId) || libs.find(l => l.id === this.currentLibraryId))?.name || '';
+    },
+
+    _toggleFsMenu(open) {
+        const menu = document.getElementById('fs-menu');
+        if (open === undefined) open = menu.hidden;
+        if (open === !menu.hidden) return;
+        menu.hidden = !open;
+        document.getElementById('fs-more').setAttribute('aria-expanded', String(open));
+        if (!open) return;
+        const isEp = !!Player.item?.episodeId;
+        const acts = [['details', isEp ? 'About this episode' : 'About this book'], ['page', isEp ? 'Open the episode page' : 'Open the book page']];
+        if (this._fsHasTranscript()) acts.push(['transcript', 'Transcript on its page']);
+        if (document.querySelector('#fs-author .author-link')) acts.push(['by', isEp ? 'Go to the show' : 'Go to the author']);
+        menu.innerHTML = acts.map(([a, t]) => `<button type="button" data-act="${a}">${t}</button>`).join('');
+    },
+
+    // ── The player's stage: the cover, or a list in its place ──
+    // Fit the cover to the room above the title, and work out the move that
+    // puts it in the corner (style.css .fs-cover-wrap: a transform, so the
+    // art itself is never laid out again while it moves).
+    _layoutFsCover() {
+        const area = document.getElementById('fs-cover-area'), wrap = document.getElementById('fs-cover-wrap');
+        const W = area.clientWidth, H = area.clientHeight;
+        if (!W || !H) return;
+        const ar = parseFloat(wrap.style.getPropertyValue('--cover-ar')) || 1;
+        // A square is drawn smaller than a tall cover, or it would touch both sides.
+        const h = Math.max(60, Math.min(H - 24, (W - 40) / ar, 460, ar > 0.9 ? Math.min(W * 0.84, 400) / ar : 460));
+        const w = h * ar;
+        const small = Math.min(60, 74 / ar), k = small / h;   // a very wide cover stays 74 px wide
+        wrap.style.setProperty('--cw', w.toFixed(1) + 'px');
+        wrap.style.setProperty('--cx', (20 - (W - w) / 2).toFixed(1) + 'px');
+        wrap.style.setProperty('--cy', (2 + (60 - small) / 2 - (H - h) / 2).toFixed(1) + 'px');
+        wrap.style.setProperty('--cs', k.toFixed(5));
+        document.getElementById('fs-stage').style.setProperty('--head-x', (20 + w * k + 14).toFixed(1) + 'px');
+    },
+
+    // The list showing in the cover's place, or null.
+    _fsPaneOpen() {
+        const fs = document.getElementById('fs-player');
+        return fs.classList.contains('pane-open') ? fs.dataset.pane : null;
+    },
+
+    // 'cover', 'chapters', 'transcript' or 'queue'. The chapter list keeps
+    // its own `hidden` class because Player's tick reads it to decide whether
+    // the rows are worth repainting — don't drop it for the player's class.
+    showFsStage(name, opts = {}) {
+        const fs = document.getElementById('fs-player');
+        const open = name !== 'cover';
+        if (open) {
+            this.showFsDetails(false);
+            if (!opts.swipe) fs.classList.remove('by-swipe');
+            fs.dataset.pane = name;
+        }
+        fs.classList.toggle('pane-open', open);
+        document.getElementById('fs-panel').setAttribute('aria-hidden', String(!open));
+        for (const p of ['chapters', 'transcript', 'queue']) document.getElementById(`fs-view-${p}`).setAttribute('aria-pressed', String(name === p));
+        document.getElementById('fs-chapter-list').classList.toggle('hidden', name !== 'chapters');
+        if (name === 'chapters') this.renderFsChapters();
+        if (name === 'transcript') this._loadFsTranscript();
+        if (name === 'queue') { this._fsQueueKey = null; this._paintFsQueue(); }
+        this._labelFsCover();
+    },
+    showFsChapters(open) { this.showFsStage(open ? 'chapters' : 'cover'); },
+
+    showFsDetails(open) {
+        const fs = document.getElementById('fs-player');
+        if (fs.classList.contains('details-open') === !!open) return;
+        fs.classList.toggle('details-open', !!open);
+        const card = document.getElementById('fs-details');
+        card.setAttribute('aria-hidden', String(!open));
+        if (open) card.scrollTop = 0;
+    },
+
+    _labelFsCover() {
+        const label = this._fsPaneOpen() ? 'Back to the cover' : Player.sleepActive() ? '5 more minutes' : 'Show file details';
+        const el = document.getElementById('fs-cover-wrap');
+        if (el.getAttribute('aria-label') !== label) el.setAttribute('aria-label', label);
+    },
+
+    // On the player's tick (Player.updateUI).
+    _paintFsStage() {
+        if (!document.body.classList.contains('fs-open')) return;
+        // A queue can move to the next episode with the player open.
+        if (this._fsDetailsFor !== Player.item) this._renderFsDetails();
+        const pane = this._fsPaneOpen();
+        if (pane === 'transcript') {
+            if (!this._fsHasTranscript()) this.showFsStage('cover');
+            else if (this._fsTr?.item !== Player.item) this._loadFsTranscript();
+            else this._paintFsTranscript();
+        } else if (pane === 'queue') this._paintFsQueue();
+    },
+
+    // ── Transcript stage (an episode that has one) ──
+    _fsHasTranscript() {
+        const m = Player.item?.episodeId && this.isShim ? Player.item.media : null;
+        return !!(m && (m.transcripts?.length || m.analysis?.transcriptSource === 'whisper'));
+    },
+    async _loadFsTranscript() {
+        const item = Player.item, el = document.getElementById('fs-transcript');
+        if (this._fsTr?.item === item && !this._fsTr.failed) { this._paintFsTranscript(true); return; }
+        const s = this._fsTr = { item, cueStarts: null, cueIdx: -2, touchedAt: 0 };
+        document.getElementById('fs-player').classList.remove('has-cues');
+        el.innerHTML = '<div class="text-muted">Loading the transcript…</div>';
+        let t, analysis;
+        try {
+            [t, analysis] = await Promise.all([this._fetchTranscript(item.id, item.episodeId), this._analysisFor(item, item.media.analysis)]);
+        } catch (e) {
+            if (this._fsTr !== s) return;
+            s.failed = true;   // told once; pressing Transcript again asks again
+            el.innerHTML = `<div class="text-muted">${esc(/transcript/i.test(e.message) ? e.message : "Couldn't load the transcript: " + e.message)}</div>`;
+            return;
+        }
+        if (this._fsTr !== s) return;
+        el.innerHTML = this._transcriptHtml(t, { dynamicAds: item.media.dynamicAds }, analysis);
+        s.cueStarts = t.format === 'cues' ? t.cues.map(c => c.start) : null;
+        document.getElementById('fs-player').classList.toggle('has-cues', !!s.cueStarts);
+        this._paintFsTranscript(true);
+    },
+    // The paragraph being spoken, kept in view unless the list was touched in
+    // the last 8 s (the episode page's rule, _paintEpisodePage).
+    _paintFsTranscript(force = false) {
+        const s = this._fsTr;
+        if (!s?.cueStarts) return;
+        const gt = Player.getGlobalTime();
+        let lo = 0, hi = s.cueStarts.length;
+        while (lo < hi) { const mid = (lo + hi) >> 1; if (s.cueStarts[mid] <= gt) lo = mid + 1; else hi = mid; }
+        const i = lo - 1;
+        if (i === s.cueIdx && !force) return;
+        s.cueIdx = i;
+        const list = document.getElementById('fs-transcript');
+        list.querySelector('.tr-cue.is-now')?.classList.remove('is-now');
+        const el = i >= 0 ? list.querySelector(`.tr-cue[data-cue="${i}"]`) : null;
+        if (!el) return;
+        el.classList.add('is-now');
+        if (!force && Date.now() - s.touchedAt < 8000) return;
+        // By hand: scrollIntoView would scroll the clipped stage too.
+        const top = list.scrollTop + el.getBoundingClientRect().top - list.getBoundingClientRect().top - (list.clientHeight - el.offsetHeight) / 2;
+        list.scrollTo({ top, behavior: force || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    },
+    _wireFsTranscript() {
+        const list = document.getElementById('fs-transcript');
+        const touched = () => { if (this._fsTr) this._fsTr.touchedAt = Date.now(); };
+        for (const ev of ['touchstart', 'touchmove', 'wheel']) list.addEventListener(ev, touched, { passive: true });
+        list.addEventListener('click', (e) => {
+            if (this._fsDragged) { this._fsDragged = false; return; }
+            const cue = e.target.closest('.tr-cue');
+            const t = cue && this._fsTr?.cueStarts?.[Number(cue.dataset.cue)];
+            if (t == null || window.getSelection?.()?.toString()) return;
+            this._fsTr.touchedAt = 0;
+            Player.loadTime(t, 'fs-transcript');
+        });
+        document.getElementById('fs-now').addEventListener('click', () => {
+            if (this._fsTr) this._fsTr.touchedAt = 0;
+            this._paintFsTranscript(true);
+        });
+    },
+
+    // ── Up next: what follows in the queue (_nextQueued's own rules) ──
+    _paintFsQueue() {
+        const q = this._queue, item = Player.item, el = document.getElementById('fs-queue');
+        const inQueue = !!item?.episodeId && q?.items[q.index]?.episodeId === item.episodeId;
+        const stops = Player.sleepEndOfChapter || Player.sleepEndOfEpisode;
+        const key = `${item?.id}|${item?.episodeId || ''}|${inQueue ? q.index + '/' + q.items.length : ''}|${!!stops}|${this._playedHere?.size || 0}`;
+        if (key === this._fsQueueKey) return;
+        this._fsQueueKey = key;
+        const rows = inQueue ? q.items.map((it, i) => ({ it, i })).filter(({ it, i }) => i > q.index && !this._playedHere?.has(it.episodeId)) : [];
+        if (!rows.length) {
+            el.innerHTML = `<div class="text-muted">${item?.episodeId
+                ? 'Nothing after this one. Play an episode from a show or a playlist and the rest of the list follows it here.'
+                : 'Nothing after this book. Podcast episodes played from a show or a playlist line up here.'}</div>`;
+            return;
+        }
+        el.innerHTML = (stops ? '<div class="text-muted tr-note">The sleep timer stops before these.</div>' : '')
+            + rows.map(({ it, i }) => {
+                const show = it.libraryItem?.media?.metadata?.title || '';
+                const dur = it.episode?.duration || it.episode?.audioFile?.duration || 0;
+                return `<button type="button" class="fs-q-row" data-q="${i}"><img src="${esc(ABS.coverUrl(it.libraryItemId))}" alt="" loading="lazy">`
+                    + `<span><b>${esc(it.episode?.title || 'Episode')}</b><small>${esc([show, dur ? formatTime(dur) : ''].filter(Boolean).join(' · '))}</small></span></button>`;
+            }).join('');
+    },
+
+    // ── Trays ──
+    _tray: null,
+    openTray(name) {
+        if (!Player.item) return;
+        this.closeTray();
+        this._tray = name;
+        if (name === 'speed') {
+            const now = Player.audio.playbackRate || 1;
+            document.getElementById('speed-tray').innerHTML = '<div class="tray-row">' + [...document.getElementById('setting-speed').options].map(o =>
+                `<button type="button" data-speed="${o.value}" class="${Number(o.value) === now ? 'sel' : ''}" aria-pressed="${Number(o.value) === now}">${o.value}×</button>`).join('') + '</div>';
+        } else {
+            this._paintSleepTray();
+            // The stop times move with the clock and the playhead.
+            this._trayTick = setInterval(() => this._paintSleepTray(), 1000);
+        }
+        const el = document.getElementById(`${name}-tray`);
+        el.classList.add('open');
+        el.setAttribute('aria-hidden', 'false');
+        document.getElementById('tray-scrim').classList.remove('hidden');
+        document.body.classList.add('tray-open');
+    },
+    closeTray() {
+        if (!this._tray) return;
+        const el = document.getElementById(`${this._tray}-tray`);
+        this._tray = null;
+        clearInterval(this._trayTick);
+        el.classList.remove('open');
+        el.setAttribute('aria-hidden', 'true');
+        document.getElementById('tray-scrim').classList.add('hidden');
+        document.body.classList.remove('tray-open');
+    },
+    // Each choice says when it would stop. Minutes are minutes on the clock
+    // whatever the speed; the end of a chapter or an episode comes sooner at
+    // 1.5× (Player.secondsUntil). "Chapter after" is a book's, "End of
+    // episode" a podcast's.
+    _paintSleepTray() {
+        const isEp = !!Player.item?.episodeId;
+        const clock = (secs) => new Date(Date.now() + secs * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        document.getElementById('sleep-more5').hidden = !Player.sleepActive();
+        for (const b of document.querySelectorAll('#sleep-tray [data-sleep]')) {
+            const v = b.dataset.sleep, on = Player.sleepChoice != null && v === String(Player.sleepChoice);
+            b.classList.toggle('sel', on);
+            b.setAttribute('aria-pressed', String(on));
+            if (v === 'off') continue;
+            let secs = parseFloat(v) * 60;
+            if (isNaN(secs)) {
+                const at = v === 'episode' && !isEp || v === 'chapter2' && isEp ? null : Player.sleepPoint(v);
+                b.hidden = at == null;
+                if (at == null) continue;
+                secs = Player.secondsUntil(at);
+            }
+            if (on) secs = Player.sleepRemaining();
+            const mins = Math.round(secs / 60);
+            const txt = /^\d/.test(v) ? clock(secs) : `in ${mins < 1 ? 'under a minute' : mins < 60 ? mins + ' min' : Math.floor(mins / 60) + ' h ' + (mins % 60) + ' min'} · ${clock(secs)}`;
+            const small = b.querySelector('small');
+            if (small.textContent !== txt) small.textContent = txt;
+        }
+    },
+
+    // The timer's state in both players (Player.paintSleep, and its tick).
+    paintSleep() {
+        const on = Player.sleepActive();
+        const txt = on ? formatTime(Player.sleepRemaining()) : 'Sleep';
+        if (this._sleepOn !== on) {
+            this._sleepOn = on;
+            for (const id of ['fs-player', 'player-bar']) document.getElementById(id).classList.toggle('sleep-on', on);
+            document.getElementById('fs-nite-text').textContent = 'Tap the cover for 5 more minutes';
+            if (on) this.showFsDetails(false);
+            this._labelFsCover();
+        }
+        if (this._sleepTxt === txt) return;
+        this._sleepTxt = txt;
+        document.getElementById('fs-sleep-indicator').textContent = txt;
+        if (on) document.getElementById('fs-nite-time').textContent = txt;
+    },
+
+    // "Dozed off?": after a stop by the sleep timer, go back to before you
+    // nodded off. Above the mini player (or alone, when the page was thrown
+    // away overnight) and over the cover; gone at the next play.
+    _paintDoze() {
+        const s = ABS.serverUrl ? Player.sleepStop() : null;
+        for (const id of ['doze-bar', 'fs-doze']) {
+            const el = document.getElementById(id);
+            el.classList.toggle('hidden', !s);
+            if (!s) { el.innerHTML = ''; continue; }
+            const at = new Date(s.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+            const loaded = Player.item?.id === s.itemId && (Player.item?.episodeId || null) === s.episodeId;
+            el.innerHTML = '<div class="doze-t"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M20.6 14.6a.8.8 0 0 0-1-.9A7.2 7.2 0 0 1 10.3 4.4a.8.8 0 0 0-.9-1A8.8 8.8 0 1 0 20.6 14.6z"/></svg>'
+                + `<span>Dozed off? Stopped at ${esc(at)}${loaded ? '' : ' · ' + esc(s.title)}</span><button type="button" class="doze-x" data-doze="x" aria-label="Dismiss">×</button></div>`
+                + '<button type="button" data-doze="300">−5 min</button><button type="button" data-doze="900">−15 min</button>'
+                + (s.chapterStart != null ? '<button type="button" data-doze="chapter">Chapter start</button>' : '');
+        }
+    },
+    async _dozeBack(how) {
+        const s = Player.sleepStop();
+        if (!s) return;
+        const t = how === 'chapter' ? s.chapterStart : Math.max(0, s.t - Number(how));
+        if (Player.item?.id === s.itemId && (Player.item.episodeId || null) === s.episodeId) { Player.loadTime(t, 'doze-back'); return; }
+        if (s.episodeId) { this.playEpisode(s.itemId, s.episodeId, null, null, { startAt: t, exact: true }); return; }
+        try {
+            const got = await this._itemForTap(s.itemId, ABS.getItem(s.itemId).catch(() => null));
+            const item = got?.cached || got?.net;
+            if (!item) throw new Error('item unavailable');
+            await Player.startItem(item, t);
+        } catch (e) {
+            console.error('Doze back failed', e);
+        }
+    },
+
+    // Drag the lists in and out with your finger, like turning a page: the
+    // panel tracks the touch 1:1, the cover shrinks with it, and it settles to
     // whichever side it was heading for on release. Two fingers work anywhere
     // in the player; one finger only from the artwork area and the chapters
     // header, because a one-finger horizontal drag over the scrubber is a
@@ -8446,12 +8790,12 @@ const App = {
     //
     // The gesture only engages once movement is clearly horizontal, so a
     // vertical scroll of the artwork or the chapter list still scrolls. While
-    // dragging, the panel gets `.dragging` (transition off, visible even when
-    // closed) plus an inline transform; both are dropped on release so the
-    // CSS class animates the last stretch.
+    // dragging, the player gets `.dragging` (transitions off, the panel visible
+    // even when closed) and the stage an inline --p; both are dropped on
+    // release so the CSS class animates the last stretch.
     _wireFsSwipe() {
         const fs = document.getElementById('fs-player');
-        const panel = document.getElementById('fs-chapters-panel');
+        const stage = document.getElementById('fs-stage');
         const ENGAGE_PX = 12;         // movement before we claim the gesture
         const SETTLE_FRACTION = 0.3;  // dragged this far across, it settles
         const FLICK_PX_PER_MS = 0.8;  // a real flick; a careful drag is far slower
@@ -8482,7 +8826,7 @@ const App = {
             velocity = 0;
             this._fsDragged = false;
             width = fs.clientWidth || 1;
-            wasOpen = fs.classList.contains('chapters-open');
+            wasOpen = !!this._fsPaneOpen();
             base = wasOpen ? 0 : width;
             active = true;
         }, { passive: true });
@@ -8508,8 +8852,12 @@ const App = {
                 if (kind === 'dismiss') {
                     fs.classList.add('dismissing');
                 } else {
-                    panel.classList.add('dragging');
-                    if (!wasOpen) this._prepareFsChapters();   // don't slide in a blank page
+                    if (!wasOpen) {
+                        this.showFsDetails(false);
+                        fs.dataset.pane = 'chapters';
+                        this._prepareFsChapters();   // don't slide in a blank page
+                    }
+                    fs.classList.add('dragging', 'by-swipe');
                 }
             }
             const dt = e.timeStamp - lastT;
@@ -8519,7 +8867,7 @@ const App = {
             if (kind === 'dismiss') {
                 fs.style.transform = 'translateX(' + Math.max(0, dx) + 'px)';
             } else {
-                panel.style.transform = 'translateX(' + Math.max(0, Math.min(width, base + dx)) + 'px)';
+                stage.style.setProperty('--p', (1 - Math.max(0, Math.min(width, base + dx)) / width).toFixed(4));
             }
             if (e.cancelable) e.preventDefault();
         }, { passive: false });
@@ -8557,9 +8905,9 @@ const App = {
 
             const x = Math.max(0, Math.min(width, base + dx));
             const open = flick ? velocity < 0 : x < width * (1 - SETTLE_FRACTION);
-            panel.classList.remove('dragging');
-            panel.style.transform = '';
-            this.showFsChapters(open);
+            fs.classList.remove('dragging');
+            stage.style.removeProperty('--p');
+            this.showFsStage(open ? fs.dataset.pane : 'cover', { swipe: true });
         };
         fs.addEventListener('touchend', end, { passive: true });
         fs.addEventListener('touchcancel', end, { passive: true });
@@ -8761,12 +9109,55 @@ const App = {
     // What the chapter list on screen was drawn for (Player.updateUI).
     _fsChaptersKey() {
         const ch = Player.chapters || [];
-        return `${Player.item?.id}|${Player.item?.episodeId || ''}|${ch.length}|${ch[1]?.start ?? ''}`;
+        const plan = Player._adPlan();
+        return `${Player.item?.id}|${Player.item?.episodeId || ''}|${ch.length}|${ch[1]?.start ?? ''}|${plan ? plan.auto.length + '/' + plan.offer.length : ''}`;
     },
 
-    // "End of episode" is only for a podcast: a book has nothing after it.
-    _offerSleepEpisode() {
-        for (const b of document.querySelectorAll('[data-minutes="episode"]')) b.hidden = !Player.item?.episodeId;
+    // Which chapters are ads ('auto' = will be skipped by itself, 'offer' =
+    // only offered), by index: an ad range covering most of one.
+    _adChapters() {
+        const plan = Player._adPlan(), out = new Map();
+        if (!plan) return out;
+        Player.chapters.forEach((c, i) => {
+            const len = c.end - c.start;
+            const over = (list) => list.reduce((n, a) => n + Math.max(0, Math.min(a.end, c.end) - Math.max(a.start, c.start)), 0);
+            const auto = over(plan.auto), all = auto + over(plan.offer);
+            if (len > 0 && all >= len * 0.7) out.set(i, auto >= all / 2 ? 'auto' : 'offer');
+        });
+        return out;
+    },
+
+    // The parts of the list that move with the playhead, on the player's tick.
+    _paintFsChapters(gt) {
+        const list = document.getElementById('fs-chapter-list');
+        const cur = Player.currentChapterIndex, c = Player.chapters[cur];
+        if (this._fsChCur !== cur) {
+            this._fsChCur = cur;
+            // The playing row: a play mark for its number, moving bars for
+            // its length (which its second line gives).
+            const was = list.querySelector('.fs-ch-eq');
+            if (was) {
+                const row = was.closest('.tracklist-item');
+                row.querySelector('.tracklist-num').textContent = was.dataset.num;
+                was.remove();
+            }
+            const row = list.querySelector(`.tracklist-item[data-index="${cur}"]`);
+            if (row) {
+                const num = row.querySelector('.tracklist-num');
+                row.querySelector('.tracklist-play').insertAdjacentHTML('beforeend', `<span class="ep-eq fs-ch-eq" data-num="${esc(num.textContent)}" aria-hidden="true"><i></i><i></i><i></i></span>`);
+                num.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M8 5.2v13.6a1 1 0 0 0 1.5.86l11-6.8a1 1 0 0 0 0-1.72l-11-6.8A1 1 0 0 0 8 5.2z"/></svg>';
+            }
+            list.querySelectorAll('.tracklist-item').forEach((el, i) => {
+                el.classList.toggle('is-past', i < cur);
+                const tag = el.querySelector('.fs-ch-tag');
+                if (tag) tag.textContent = tag.dataset.ad === 'offer' ? 'AD' : i < cur ? 'AD · skipped' : 'AD · will skip';
+            });
+        }
+        const now = c && list.querySelector('.tracklist-item.is-active .fs-ch-now');
+        if (!now) return;
+        const left = Math.max(0, c.end - gt);
+        const txt = `${formatTime(gt - c.start)} of ${formatTime(c.end - c.start)} · ${left < 60 ? 'under a minute' : Math.round(left / 60) + ' min'} left`;
+        if (now.textContent !== txt) now.textContent = txt;
     },
 
     renderFsChapters() {
@@ -8775,6 +9166,7 @@ const App = {
         if (!Player.chapters.length) { list.innerHTML = '<div style="padding:0.5rem;color:var(--text-muted)">No chapters</div>'; return; }
         let html = '<ul class="tracklist">';
         const gt = Player.getGlobalTime();
+        const ads = this._adChapters();
         for (let i = 0; i < Player.chapters.length; i++) {
             const ch = Player.chapters[i];
             const chDur = ch.end - ch.start;
@@ -8782,15 +9174,18 @@ const App = {
             let prog = 0;
             if (isActive && chDur > 0) prog = ((gt - ch.start) / chDur) * 100;
             else if (gt >= ch.end) prog = 100;
-            html += `<li class="tracklist-item ${isActive ? 'is-active' : ''}" data-index="${i}" id="fs-ch-${i}">`;
+            html += `<li class="tracklist-item ${isActive ? 'is-active' : ''}${ads.has(i) ? ' is-ad' : ''}" data-index="${i}" id="fs-ch-${i}">`;
             html += `<div class="tracklist-cache-fill"></div>`;
             html += `<div class="tracklist-progress" style="width:${prog}%"></div>`;
             html += `<button class="tracklist-play"><span class="tracklist-num">${ch.id != null ? ch.id + 1 : i + 1}</span>`;
-            html += `<span class="tracklist-title">${esc(ch.title)}</span>`;
+            html += `<span class="tracklist-title">${esc(ch.title)}<span class="fs-ch-now"></span></span>`;
+            if (ads.has(i)) html += `<span class="fs-ch-tag" data-ad="${ads.get(i)}"></span>`;
             html += `<span class="tracklist-duration">${formatTime(chDur)}</span></button></li>`;
         }
         html += '</ul>';
         list.innerHTML = html;
+        this._fsChCur = -1;
+        this._paintFsChapters(gt);
         list.querySelectorAll('.tracklist-item').forEach(el => {
             el.querySelector('.tracklist-play').addEventListener('click', (e) => {
                 // A horizontal drag across the list is the back gesture, and
