@@ -394,6 +394,7 @@ main {
 .listen-note span { flex: 1; min-width: 0; padding: 8px 0; }
 .listen-note .text-btn { min-height: 44px; padding: 0 12px; font-weight: 600; white-space: nowrap; }
 .pick { position: relative; overflow: hidden; margin: 6px -8px 0; padding: 16px; border-radius: 24px; background: var(--card-bg); border: 1px solid var(--border-strong); }
+@media (min-width: 768px) { .pick { max-width: 640px; } }
 .pick::before, .hero::before { content: ''; position: absolute; pointer-events: none; background: radial-gradient(closest-side, hsl(36 72% 53% / var(--glow)), transparent); }
 .pick::before { inset: -40% -20% auto -20%; height: 120%; }
 .pick > * { position: relative; }
