@@ -594,6 +594,9 @@ main {
 .mosaic-2 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr; }
 .mosaic-4 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
 .mosaic-2 img, .mosaic-4 img { aspect-ratio: 1; }
+/* A playlist's: two covers stand side by side, the third of three lies across. */
+.playlist-covers img { border-radius: 0; aspect-ratio: auto; min-width: 0; min-height: 0; }
+.playlist-covers.of-3 img:last-child { grid-column: span 2; }
 
 /* ── Book, episode and show pages ── */
 .detail-view { display: flex; flex-direction: column; }
@@ -711,6 +714,15 @@ main {
 #dock {
     position: fixed; z-index: 20; left: 8px; right: 8px; bottom: calc(8px + var(--safe-bottom)); max-width: 760px; margin: 0 auto;
     border-radius: 30px; background: var(--card-bg); border: 1px solid var(--border-strong); box-shadow: 0 -10px 30px var(--shadow); overflow: hidden;
+}
+/* An iPhone's screen has corners of about 62 px (17, Air, Pro), and the app
+   fills it, so a slab 8 px from the edge had its own corners cut off. The
+   tabs alone are a pill, already as round as they can be: further in from the
+   sides. With the mini player there is height for corners that follow the
+   screen's. The gap at the bottom stays 8 px (Joseph: not any higher). */
+@media (max-width: 767px) {
+    #dock { left: 20px; right: 20px; }
+    #main-screen.player-active #dock { left: 14px; right: 14px; border-radius: 30px 30px 48px 48px; }
 }
 /* What scrolls behind it fades out first. */
 .dock-fade { position: fixed; z-index: 14; left: 0; right: 0; bottom: 0; height: calc(var(--tab-height) + var(--safe-bottom) + 34px); background: linear-gradient(transparent, var(--bg) 62%); pointer-events: none; }
@@ -1038,6 +1050,7 @@ body.fs-open #tray-scrim { background: none; }
 }
 .tray.open { opacity: 1; transform: none; visibility: visible; }
 body.fs-open .tray { bottom: 8px; }
+@media (max-width: 767px) { body.fs-open .tray { width: calc(100vw - 28px); margin-left: calc((100vw - 28px) / -2); border-radius: 26px 26px 48px 48px; padding-bottom: 14px; } }
 .tray-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
 .tray-ends { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 1fr; margin-top: 6px; }
 .tray button {

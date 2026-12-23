@@ -3860,7 +3860,7 @@ const App = {
                 const n = (pl.items || []).length;
                 const kind = pl.rules ? this._rulesSummary(pl.rules) : 'Playlist';
                 html += `<div class="list-item" data-playlist-id="${esc(pl.id)}">`;
-                html += `<div class="list-placeholder">${pl.rules ? '✦' : '≡'}</div>`;
+                html += this._playlistCovers(pl);
                 html += `<div class="playlist-info"><div class="list-name">${esc(pl.name)}</div><div class="list-count">${n} episode${n !== 1 ? 's' : ''} · ${esc(kind)}</div></div>`;
                 if (n) html += `<button class="playlist-play" data-play-playlist="${esc(pl.id)}" aria-label="Play">▶</button>`;
                 html += '</div>';
@@ -3886,6 +3886,17 @@ const App = {
                 catch (err) { alert('Could not load the playlist: ' + err.message); }
             }));
         });
+    },
+
+    // A playlist's picture: the covers of its first four shows, in the order
+    // its episodes play, then of shows it gathers from that have nothing in
+    // it right now. The sign it had before stays for one without any.
+    _playlistCovers(pl) {
+        const ids = [...new Set([...(pl.items || []).map(i => i.libraryItemId), ...(pl.rules?.podcastIds || [])].filter(Boolean))].slice(0, 4);
+        if (!ids.length) return `<div class="list-placeholder">${pl.rules ? '✦' : '≡'}</div>`;
+        const img = id => `<img src="${ABS.coverUrl(id)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">`;
+        if (ids.length === 1) return img(ids[0]);
+        return `<div class="series-mosaic playlist-covers mosaic-${ids.length === 2 ? 2 : 4} of-${ids.length}">${ids.map(img).join('')}</div>`;
     },
 
     _rulesSummary(r) {
