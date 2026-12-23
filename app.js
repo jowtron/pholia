@@ -636,13 +636,14 @@ const App = {
         // Sleep timer (mini)
         document.getElementById('pp-sleep').addEventListener('click', e => {
             e.stopPropagation();
+            this._offerSleepEpisode();
             document.getElementById('pp-sleep-menu').classList.toggle('open');
         });
         document.querySelectorAll('#pp-sleep-menu button[data-minutes]').forEach(btn => {
             btn.addEventListener('click', e => {
                 e.stopPropagation();
                 const val = btn.dataset.minutes;
-                Player.startSleep(val === 'chapter' ? 'chapter' : parseFloat(val));
+                Player.startSleep(/^\d/.test(val) ? parseFloat(val) : val);
                 document.getElementById('pp-sleep-menu').classList.remove('open');
             });
         });
@@ -674,12 +675,13 @@ const App = {
 
         // FS sleep
         document.getElementById('fs-sleep').addEventListener('click', () => {
+            this._offerSleepEpisode();
             document.getElementById('fs-sleep-menu').classList.toggle('open');
         });
         document.querySelectorAll('#fs-sleep-menu button[data-minutes]').forEach(btn => {
             btn.addEventListener('click', () => {
                 const val = btn.dataset.minutes;
-                Player.startSleep(val === 'chapter' ? 'chapter' : parseFloat(val));
+                Player.startSleep(/^\d/.test(val) ? parseFloat(val) : val);
                 document.getElementById('fs-sleep-menu').classList.remove('open');
             });
         });
@@ -741,12 +743,9 @@ const App = {
         document.getElementById('fs-title').addEventListener('click', () => openPlayingEpisode('notes'));
         document.getElementById('fs-open-transcript').addEventListener('click', () => openPlayingEpisode('transcript'));
 
-        // FS chapters (a page to the right — see showFsChapters)
-        document.getElementById('fs-toggle-chapters').addEventListener('click', () => {
-            this.showFsChapters(!document.getElementById('fs-player').classList.contains('chapters-open'));
-        });
-        document.getElementById('fs-chapters-back').addEventListener('click', () => this.showFsChapters(false));
-        document.getElementById('fs-chapters-back-foot').addEventListener('click', () => this.showFsChapters(false));
+        // Cover | Chapters, above the artwork (see showFsChapters)
+        document.getElementById('fs-view-cover').addEventListener('click', () => this.showFsChapters(false));
+        document.getElementById('fs-view-chapters').addEventListener('click', () => this.showFsChapters(true));
         this._wireFsSwipe();
         this._wireContentGestures();
         this._wireInlineSearch();
@@ -764,6 +763,7 @@ const App = {
             // single-item endpoint.
             if (document.visibilityState === 'visible' && ABS.token && !this._offlineMode) {
                 this._refreshCurrentItemProgress();
+                this._refreshStaleTab();
                 if (Date.now() - (this._librariesCheckedAt || 0) > 5 * 60 * 1000) this._refreshLibraries();
                 this._podcastHousekeeping();
             }
@@ -2686,6 +2686,27 @@ const App = {
     // Back-compat for older call sites.
     _invalidateHomeCache() { this._invalidateTabCache('home'); },
 
+    // What was played has changed: Home (Continue Listening) and Latest are
+    // out of date. The one on screen is redrawn quietly, no loading state;
+    // the other the next time it's opened. Until 2026-12-23 nothing did this
+    // when an episode ended, so it stayed in Continue Listening.
+    _refreshPlayedTabs() {
+        for (const [k, v] of Object.entries(this._tabCache)) if (/^(home|latest)\|/.test(k)) v.ts = 0;
+        this._refreshStaleTab();
+    },
+    // Redraw the tab on screen if its last fetch is old: also run on coming
+    // back to the app, which used to show whatever was there when it left.
+    _refreshStaleTab() {
+        const tab = this.currentTab;
+        if (tab !== 'home' && tab !== 'latest') return;
+        const key = this._tabKey(tab), last = this._tabLast;
+        if (last?.key !== key || !this._tabStillActive(key) || this._offlineMode) return;
+        if (Date.now() - (this._tabCache[key]?.ts || 0) <= this.TAB_CACHE_FRESH_MS) return;
+        // Search results sit in #content in place of the tab.
+        if (document.getElementById('inline-search').offsetHeight > 0) return;
+        this._refreshTab(key, last.produce, last.bind);
+    },
+
     _tabKey(tab) { return `${tab}|${this.currentLibraryId}`; },
     _tabStillActive(key) {
         return this.navStack.length === 0 && key === this._tabKey(this.currentTab);
@@ -2703,6 +2724,7 @@ const App = {
 
     async _renderTab(tab, produce, bind) {
         const key = this._tabKey(tab);
+        this._tabLast = { key, produce, bind };
         const cached = this._tabCache[key];
         if (cached) {
             this.setContent(cached.html);
@@ -2744,10 +2766,11 @@ const App = {
     async _refreshTab(key, produce, bind) {
         if (this._tabRevalidating[key]) return;
         this._tabRevalidating[key] = true;
+        const asked = Date.now();
         try {
             const out = this._normalizeProduce(await produce());
             const prev = this._tabCache[key]?.html;
-            this._tabCache[key] = { ...out, ts: Date.now() };
+            this._tabCache[key] = { ...out, ts: asked };
             this._persistTab(key, out.html);
             if (this._tabStillActive(key) && prev !== out.html) {
                 if (this._patchProgressInPlace(prev, out.html)) {
@@ -2838,12 +2861,16 @@ const App = {
             let html = '';
             for (const section of sections) {
                 if (!section.entities?.length) continue;
-                html += `<div class="section-title">${esc(section.label)}</div>`;
-                html += '<div class="h-scroll">';
+                // Put in after the cards: every one may be left out below, and
+                // a title over an empty shelf says nothing.
+                const shelfAt = html.length;
                 for (const entity of section.entities) {
                     const isEpisode = section.type === 'episode';
                     const itemId = entity.id || entity.libraryItemId;
                     const ep = entity.recentEpisode;
+                    // Finished here a moment ago: the server may not have
+                    // heard yet (offline, or the write still on its way).
+                    if (ep && section.id === 'continue-listening' && this._playedHere?.has(ep.id)) continue;
                     const meta = entity.media?.metadata || entity.metadata || {};
                     // Series/author entities use entity.name, not meta.title.
                     let title, subtitle;
@@ -2901,7 +2928,10 @@ const App = {
                     html += this._progressBarHtml('card', progress);
                     html += '</div>';
                 }
-                html += '</div>';
+                if (html.length > shelfAt) {
+                    html = html.slice(0, shelfAt) + `<div class="section-title">${esc(section.label)}</div><div class="h-scroll">`
+                        + html.slice(shelfAt) + '</div>';
+                }
             }
             const rowItems = downloadedItems || this._loadKnownOffline();
             if (!html && !rowItems.length) html = '<div class="empty-state">No items yet</div>';
@@ -3058,26 +3088,42 @@ const App = {
     },
 
     // ── Latest (podcasts) ──
-    // Unplayed episodes across every show, newest first.
+    // Episodes across every show, newest first: the unplayed, or all of them
+    // (`played=1`, an ABS_shim extra; stock ABS only lists the unplayed).
+    _latestFilter() {
+        try { return this.isShim && localStorage.getItem('pholia_latest_filter') === 'all' ? 'all' : 'unplayed'; } catch { return 'unplayed'; }
+    },
     async showLatest() {
         document.getElementById('header-title').textContent = 'Latest';
         return this._renderTab('latest', async () => {
             // Downloads as last known; the bind step settles them.
             const dl = this._dlIdsNow();
+            const filter = this._latestFilter(), all = filter === 'all';
             const [data, progress] = await Promise.all([
-                ABS.request(`/api/libraries/${this.currentLibraryId}/recent-episodes?limit=50`),
+                ABS.request(`/api/libraries/${this.currentLibraryId}/recent-episodes?limit=${all ? 100 : 50}${all ? '&played=1' : ''}`),
                 this._episodeProgress(),
             ]);
-            const episodes = data.episodes || [];
-            if (!episodes.length) return '<div class="empty-state">No recent episodes</div>';
+            const episodes = (data.episodes || []).filter(e => all || !this._playedHere?.has(e.id));
+            const head = this.isShim
+                ? '<div class="section-title episodes-head"><span>Newest episodes</span><span class="episodes-pickers"><select data-latest-filter aria-label="Show">'
+                    + [['unplayed', 'Unplayed'], ['all', 'All']].map(([v, l]) => `<option value="${v}"${v === filter ? ' selected' : ''}>${l}</option>`).join('')
+                    + '</select></span></div>'
+                : '';
+            if (!episodes.length) return { html: `${head}<div class="empty-state">${all ? 'No recent episodes' : 'Nothing unplayed'}</div>`, bindData: [] };
             this._overlayProgress(progress, episodes);
             for (const ep of episodes) if (progress.has(ep.id)) ep.mediaProgress = progress.get(ep.id);
-            const html = '<ul class="tracklist">' + episodes.map(ep => this._episodeRowHtml(ep.libraryItemId, ep, ep.mediaProgress,
+            const html = head + '<ul class="tracklist">' + episodes.map(ep => this._episodeRowHtml(ep.libraryItemId, ep, ep.mediaProgress,
                 { cover: true, show: ep.podcast?.metadata?.title || '', dl })).join('') + '</ul>';
             return { html, bindData: episodes };
         }, (episodes) => {
             const content = document.getElementById('content');
+            content.querySelector('[data-latest-filter]')?.addEventListener('change', (e) => {
+                try { localStorage.setItem('pholia_latest_filter', e.target.value); } catch {}
+                this._invalidateTabCache('latest');
+                this.showLatest();
+            });
             const list = content.querySelector('.tracklist');
+            if (!list) return;
             this._afterDownloadsScan(list, () => list.isConnected);
             // A cold-launch paint of last session's render comes without the
             // episodes: rows still play, the lookup happens on tap.
@@ -3540,10 +3586,10 @@ const App = {
 
     // The entry a finished episode hands over to: the next in the queue not
     // played on this phone since. None while the sleep timer is set to stop
-    // at the end of a chapter, since the end of an episode is one.
+    // at the end of the episode, or of a chapter, since an episode's end is one.
     _nextQueued(item) {
         const q = this._queue;
-        if (!q || !item?.episodeId || Player.sleepEndOfChapter) return null;
+        if (!q || !item?.episodeId || Player.sleepEndOfChapter || Player.sleepEndOfEpisode) return null;
         if (q.items[q.index]?.episodeId !== item.episodeId) return null;
         for (let i = q.index + 1; i < q.items.length; i++) {
             if (!this._playedHere?.has(q.items[i].episodeId)) return { ...q.items[i], index: i };
@@ -3562,6 +3608,7 @@ const App = {
         // Anything else ends the queue, except resuming the episode already
         // in the player from another list (Latest, search), which keeps it.
         if (opts.queue || !loaded) this._queue = opts.queue || null;
+        this._playedHere?.delete(episodeId);   // played again: back in Continue
         try {
             // Tapping the episode that's already playing resumes it rather
             // than restarting it (the same rule as Continue Listening).
@@ -3721,8 +3768,12 @@ const App = {
     // episode's end is its last chapter's.
     async onEpisodeFinished(item) {
         (this._playedHere ||= new Set()).add(item.episodeId);
+        // Home and Latest were drawn before it was played. Now for the card to
+        // go, and again once the "finished" write has had time to land.
+        this._refreshPlayedTabs();
+        setTimeout(() => this._refreshPlayedTabs(), 5000);
         const next = this._nextQueued(item);
-        if (Player.sleepEndOfChapter) Player.clearSleep();
+        if (Player.sleepEndOfChapter || Player.sleepEndOfEpisode) Player.clearSleep();
         if (next) {
             const show = { id: next.libraryItemId, libraryId: next.libraryItem?.libraryId, media: next.libraryItem?.media || {} };
             this.playEpisode(next.libraryItemId, next.episodeId, next.episode, show,
@@ -4447,8 +4498,10 @@ const App = {
         html += `<button class="play-btn-large" id="detail-play">${btnText}</button>`;
         const finished = !!progress?.isFinished;
         const finishedLabel = finished ? 'Mark as not started' : 'Mark as finished';
+        html += '<div class="detail-actions">';
         html += `<button class="text-btn detail-finish-btn" id="detail-finish">${finishedLabel}</button>`;
         if (this.shimCanDelete) html += `<button class="text-btn detail-delete-btn" id="detail-delete">Delete from pCloud…</button>`;
+        html += '</div>';
         html += `<div id="offline-controls" class="offline-controls"></div>`;
 
         if (chapters.length) {
@@ -4522,8 +4575,12 @@ const App = {
                 alert('Could not update: ' + (err?.message || 'unknown error'));
             }
         });
-        document.querySelectorAll('.tracklist-item').forEach(el => {
-            el.querySelector('.tracklist-play').addEventListener('click', (e) => {
+        // This page's rows only. Document-wide, it also took the fullscreen
+        // player's chapter rows (a tap there then started THIS book) and the
+        // rows a search left in its overlay, which have no play button: that
+        // threw, and no chapter on the page could be tapped.
+        document.querySelectorAll('#content .tracklist-item[data-index]').forEach(el => {
+            el.querySelector('.tracklist-play')?.addEventListener('click', (e) => {
                 const idx = parseInt(el.dataset.index);
                 const ch = chapters[idx];
                 if (!ch) return;
@@ -5567,8 +5624,11 @@ const App = {
         const marks = (ep.videos?.length ? '<span class="ep-video" role="img" aria-label="Has video" title="Has video"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="1.5" y="5.5" width="14" height="13" rx="2.5"/><path d="M16.5 10.2 22.5 6.6v10.8l-6-3.6z"/></svg></span>' : '')
             + this._episodeMarks(ep);
         const vidAt = marks ? [2, 1, 0].find(i => bits[i]) : undefined;
-        const line = bits.map((b, i) => !b ? '' : (i === 2 ? `<span class="ep-time">${esc(b)}</span>` : esc(b)) + (i === vidAt ? marks : '')).filter(Boolean).join(' · ');
-        h += `<span class="tracklist-title">${dlBadge}${archBadge}<span class="episode-title">${esc(ep.title || 'Untitled')}</span><br><span class="text-muted">${line}</span></span>`;
+        // Each bit is a piece that doesn't break inside; the dots between
+        // them are CSS (.ep-meta), so a line never ends on a stray dot and
+        // a badge never wraps away from the time it follows.
+        const line = bits.map((b, i) => !b ? '' : `<span class="ep-bit">${i === 2 ? `<span class="ep-time">${esc(b)}</span>` : esc(b)}${i === vidAt ? marks : ''}</span>`).join('');
+        h += `<span class="tracklist-title">${dlBadge}${archBadge}<span class="episode-title">${esc(ep.title || 'Untitled')}</span><span class="text-muted ep-meta"><span class="ep-meta-in">${line}</span></span></span>`;
         h += '</button>';
         // A feed episode the caller hid gets Show again, and one that isn't
         // on the show gets Add, instead of Download.
@@ -8371,6 +8431,8 @@ const App = {
         const panel = document.getElementById('fs-chapters-panel');
         fs.classList.toggle('chapters-open', !!open);
         panel.setAttribute('aria-hidden', open ? 'false' : 'true');
+        document.getElementById('fs-view-cover').setAttribute('aria-pressed', String(!open));
+        document.getElementById('fs-view-chapters').setAttribute('aria-pressed', String(!!open));
         list.classList.toggle('hidden', !open);
         if (open) this.renderFsChapters();
     },
@@ -8435,6 +8497,7 @@ const App = {
                 // movement claims the gesture.
                 if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > ENGAGE_PX) { active = false; return; }
                 if (Math.abs(dx) < ENGAGE_PX) return;
+                if (!wasOpen && dx < 0 && !Player.chapters.length) { active = false; return; }
                 engaged = true;
                 // Tells the chapter rows to ignore the click this touch will
                 // fire when it lands on one.
@@ -8695,8 +8758,20 @@ const App = {
         this.renderFsChapters();
     },
 
+    // What the chapter list on screen was drawn for (Player.updateUI).
+    _fsChaptersKey() {
+        const ch = Player.chapters || [];
+        return `${Player.item?.id}|${Player.item?.episodeId || ''}|${ch.length}|${ch[1]?.start ?? ''}`;
+    },
+
+    // "End of episode" is only for a podcast: a book has nothing after it.
+    _offerSleepEpisode() {
+        for (const b of document.querySelectorAll('[data-minutes="episode"]')) b.hidden = !Player.item?.episodeId;
+    },
+
     renderFsChapters() {
         const list = document.getElementById('fs-chapter-list');
+        list.dataset.key = this._fsChaptersKey();
         if (!Player.chapters.length) { list.innerHTML = '<div style="padding:0.5rem;color:var(--text-muted)">No chapters</div>'; return; }
         let html = '<ul class="tracklist">';
         const gt = Player.getGlobalTime();
@@ -8728,7 +8803,9 @@ const App = {
         });
         // Scroll to current chapter
         const activeEl = document.getElementById(`fs-ch-${Player.currentChapterIndex}`);
-        if (activeEl) activeEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        // By hand, not scrollIntoView: that would also scroll the clipped
+        // stage sideways to the panel while it is still off to the right.
+        if (activeEl) list.scrollTop += activeEl.getBoundingClientRect().top - list.getBoundingClientRect().top - (list.clientHeight - activeEl.offsetHeight) / 2;
         if (Player.item) this.markCachedChapters(Player.item);
     },
 };

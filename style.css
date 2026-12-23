@@ -15,6 +15,9 @@
     --tab-height: 72px;
     --player-height: 62px;
     --safe-bottom: 0px;
+    /* Native controls (a select's menu, a checkbox, a slider's track) follow
+       the app's theme, not the phone's. */
+    color-scheme: dark;
 }
 
 [data-theme="light"] {
@@ -28,6 +31,7 @@
     --content-bg: #dfdde8;
     --card-bg: #d4d2de;
     --danger: #d63031;
+    color-scheme: light;
 }
 
 html {
@@ -77,6 +81,32 @@ input[type="url"], input[type="text"], input[type="password"] {
 }
 input:focus { border-color: var(--accent); }
 button { cursor: pointer; font-size: 1rem; border: none; color: var(--text); background: none; }
+/* One look for every select (2026-12-23): until then each screen styled its
+   own or none at all, and a show's page had white system menus on the dark
+   theme. A rule for one place sets only its font size or its width: a
+   `background` there would take the chevron away. */
+select {
+    -webkit-appearance: none; appearance: none;
+    font: inherit; font-size: 0.9rem; font-weight: 500; letter-spacing: 0; text-transform: none;
+    color: var(--text); cursor: pointer; max-width: 100%;
+    min-height: 2.25rem; padding: 0.3rem 2rem 0.3rem 0.7rem;
+    border: 1px solid var(--border); border-radius: var(--radius);
+    background: var(--card-bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='%238f8fa8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5'/%3E%3C/svg%3E") no-repeat right 0.7rem center / 0.7rem auto;
+    outline: none;
+}
+select:focus-visible { border-color: var(--accent); }
+select:disabled { opacity: 0.6; cursor: default; }
+input[type="checkbox"] { width: 1.15rem; height: 1.15rem; flex-shrink: 0; accent-color: var(--accent); cursor: pointer; }
+/* A quiet action: an outlined pill, where there used to be a bare text link
+   (a show's Check for new episodes, a book's Mark as finished, the player's
+   Transcript). */
+.podcast-actions .text-btn, .detail-actions .text-btn, .offline-controls .text-btn, .fs-pill {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-height: 2.5rem; margin: 0; padding: 0 1rem;
+    border: 1px solid var(--border); border-radius: 999px; background: none;
+    color: var(--accent); font-size: 0.85rem; font-weight: 500; white-space: nowrap; cursor: pointer;
+}
+.podcast-actions .text-btn:disabled, .detail-actions .text-btn:disabled { opacity: 0.6; cursor: default; }
 #login-form button[type="submit"] {
     padding: 0.75rem; background: var(--accent); border-radius: var(--radius);
     font-weight: 600; color: #fff; margin-top: 0.5rem;
@@ -209,7 +239,7 @@ header h2 { font-size: 1.125rem; font-weight: 600; }
     padding: 0.25rem 0.5rem; cursor: pointer; border-radius: var(--radius);
     display: flex; align-items: center; justify-content: center;
 }
-.icon-btn:hover { color: var(--text); background: var(--card-bg); }
+@media (hover: hover) { .icon-btn:hover { color: var(--text); background: var(--card-bg); } }
 .icon-btn img { width: 22px; height: 22px; display: block; }
 #abb-btn.active { background: var(--card-bg); }
 .hidden { display: none !important; }
@@ -218,11 +248,7 @@ header h2 { font-size: 1.125rem; font-weight: 600; }
 #library-selector {
     padding: 0.5rem 1rem; background: var(--bg); border-bottom: 1px solid var(--border);
 }
-#library-select {
-    width: 100%; padding: 0.5rem; background: var(--card-bg);
-    border: 1px solid var(--border); border-radius: var(--radius);
-    color: var(--text); font-size: 0.9rem;
-}
+#library-select { width: 100%; min-height: 2.5rem; }
 
 /* ── Search ── */
 #search-overlay {
@@ -251,7 +277,8 @@ header h2 { font-size: 1.125rem; font-weight: 600; }
 }
 .search-wrap.has-value .search-clear { display: flex; }
 .search-clear:active { background: var(--border); }
-#search-results { flex: 1; overflow-y: auto; padding: 1rem; }
+/* isolation: the same layer-per-row trap as main's (see main below). */
+#search-results { flex: 1; overflow-y: auto; padding: 1rem; isolation: isolate; }
 
 /* ── Content ── */
 /* Inline search bar: height 0 until pulled down, and its height tracks the
@@ -288,6 +315,8 @@ main {
     color: var(--text);
 }
 .section-title:first-child { margin-top: 0; }
+/* Home's Downloaded row is an empty box when nothing is downloaded. */
+.home-offline:empty + .section-title { margin-top: 0; }
 
 /* ── Horizontal scroll row ── */
 /* isolation: the same layer-per-card trap as main's, for a shelf's cards. */
@@ -346,7 +375,7 @@ main {
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .h-scroll .card .card-progress {
-    height: 3px; background: rgba(255,255,255,0.1); border-radius: 2px; margin-top: 0.25rem;
+    height: 3px; background: var(--border); border-radius: 2px; margin-top: 0.25rem;
 }
 .h-scroll .card .card-progress-fill {
     height: 100%; background: var(--accent); border-radius: 2px;
@@ -387,7 +416,7 @@ main {
 .h-scroll .card { position: relative; }
 /* A render persisted by an older build still has a bare img in the item. */
 .grid-item > img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius); }
-.grid-item .item-progress { height: 3px; background: rgba(255,255,255,0.1); }
+.grid-item .item-progress { height: 3px; background: var(--border); }
 .grid-item .item-progress-fill { height: 100%; background: var(--accent); }
 .grid-item .item-info { padding: 0.4rem 0 0; }
 .grid-item .item-title {
@@ -455,7 +484,7 @@ main {
 .detail-meta h3 { font-size: 1.25rem; margin-bottom: 0.25rem; }
 .detail-meta .author { color: var(--text-muted); margin-bottom: 0.25rem; font-size: 0.9rem; }
 .detail-meta .author-link { color: var(--accent); text-decoration: none; cursor: pointer; }
-.detail-meta .author-link:hover { color: var(--accent-hover); text-decoration: underline; }
+@media (hover: hover) { .detail-meta .author-link:hover { color: var(--accent-hover); text-decoration: underline; } }
 .detail-meta .narrator { color: var(--text-muted); font-size: 0.85rem; font-style: italic; }
 .detail-meta .format { color: var(--text-muted); font-size: 0.75rem; letter-spacing: 0.04em; margin-top: 0.15rem; }
 .detail-meta .duration { font-size: 0.8rem; color: var(--text-muted); margin-top: 0.5rem; }
@@ -469,17 +498,18 @@ main {
     border-radius: var(--radius); font-weight: 600; font-size: 1rem;
     border: none; cursor: pointer; width: 100%; max-width: 300px;
 }
-.play-btn-large:hover { background: var(--accent-hover); }
-.detail-finish-btn {
-    display: block; margin: 0.4rem 0 0.5rem; padding: 0.4rem 0;
-    color: var(--text-muted); font-size: 0.85rem;
-}
-.detail-finish-btn:hover { color: var(--accent); }
+@media (hover: hover) { .play-btn-large:hover { background: var(--accent-hover); } }
+/* Mark as finished, then Delete: quiet pills under Play, one above the
+   other so a tap meant for the first can't land on the second. */
+.detail-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 0.75rem; }
+.detail-actions .detail-finish-btn { color: var(--text); }
+.detail-actions .detail-delete-btn { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
+@media (hover: hover) { .detail-actions .detail-finish-btn:hover { color: var(--accent); border-color: var(--accent); } }
 
 /* Offline download controls (book detail) */
 .offline-controls {
     display: flex; align-items: center; gap: 0.75rem; margin-top: 0.5rem;
-    max-width: 300px; min-height: 1.75rem; flex-wrap: wrap;
+    max-width: 340px; min-height: 1.75rem; flex-wrap: wrap;
 }
 .offline-badge {
     font-size: 0.8rem; color: var(--accent); font-weight: 600;
@@ -503,6 +533,8 @@ main {
     cursor: pointer; font-size: 0.9rem; text-align: left;
     border-radius: 4px; position: relative; z-index: 1;
 }
+/* A chapter row is a full 44 px to tap; an episode row is two lines already. */
+.tracklist-play:not(.episode-open) { min-height: 2.75rem; }
 @media (hover: hover) { .tracklist-play:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); } }
 .tracklist-item.is-active .tracklist-play { color: var(--accent); }
 .tracklist-num { width: 24px; text-align: center; color: var(--text-muted); flex-shrink: 0; font-size: 0.8rem; }
@@ -544,7 +576,7 @@ main {
 html.hide-collections .tab[data-tab="collections"] { display: none; }
 .tab.active { color: var(--accent); }
 .tab.active svg { stroke: var(--accent); }
-.tab:hover { color: var(--text); }
+@media (hover: hover) { .tab:not(.active):hover { color: var(--text); } }
 
 /* ── Mini Player (glassmorphic) ── */
 #player-bar {
@@ -579,10 +611,13 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
 }
 .pp-controls { display: flex; align-items: center; gap: 2px; flex-shrink: 0; z-index: 1; }
 .pp-btn {
-    background: none; border: none; color: var(--text); font-size: 16px;
-    cursor: pointer; padding: 5px; line-height: 1; flex-shrink: 0;
+    background: none; border: none; color: var(--text); font-size: 18px;
+    cursor: pointer; padding: 0; line-height: 1; flex-shrink: 0;
+    /* 44 px to hit: these were 26. */
+    min-width: 2.75rem; min-height: 2.75rem;
+    display: inline-flex; align-items: center; justify-content: center;
 }
-.pp-btn:hover { color: var(--accent); }
+@media (hover: hover) { .pp-btn:hover { color: var(--accent); } }
 .pp-remaining { font-size: 0.7rem; color: var(--text-muted); white-space: nowrap; }
 .pp-scrubber { flex: 2; display: flex; align-items: center; min-width: 0; z-index: 1; }
 .pp-scrubber input[type=range] { width: 100%; cursor: pointer; accent-color: var(--accent); }
@@ -594,15 +629,15 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
 .pp-sleep-menu {
     display: none; position: absolute; bottom: calc(100% + 8px); right: 0;
     background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
-    padding: 4px; min-width: 130px; box-shadow: 0 4px 12px var(--shadow); z-index: 100;
+    padding: 4px; min-width: 150px; box-shadow: 0 4px 12px var(--shadow); z-index: 100;
 }
 .pp-sleep-menu.open { display: flex; flex-direction: column; }
 .pp-sleep-menu button {
-    display: block; width: 100%; padding: 7px 10px; background: none;
+    display: block; width: 100%; padding: 10px 14px; background: none;
     border: none; color: var(--text); text-align: left; cursor: pointer;
-    font-size: 0.8rem; border-radius: 4px;
+    font-size: 0.9rem; border-radius: 6px;
 }
-.pp-sleep-menu button:hover { background: rgba(255,255,255,0.06); }
+@media (hover: hover) { .pp-sleep-menu button:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); } }
 .pp-sleep-indicator { font-size: 10px; color: var(--accent); white-space: nowrap; display: none; z-index: 1; }
 .pp-sleep-indicator.active { display: block; }
 
@@ -616,19 +651,22 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
     to { opacity: 1; transform: translateY(0); }
 }
 .fs-close {
-    position: absolute; top: calc(12px + env(safe-area-inset-top, 0px));
-    right: 12px; background: none; border: none; color: var(--text-muted);
-    font-size: 28px; cursor: pointer; z-index: 1; padding: 4px 10px;
+    position: absolute; top: calc(10px + env(safe-area-inset-top, 0px));
+    right: 8px; background: none; border: none; color: var(--text-muted);
+    font-size: 28px; line-height: 1; cursor: pointer; z-index: 1; padding: 0;
+    width: 44px; height: 44px; display: flex; align-items: center; justify-content: center;
 }
-.fs-close:hover { color: var(--text); }
+@media (hover: hover) { .fs-close:hover { color: var(--text); } }
 .fs-scroll {
-    flex: 1; overflow-y: auto; display: flex; align-items: center;
-    justify-content: center; padding: 24px 40px;
-    padding-top: calc(50px + env(safe-area-inset-top, 0px));
+    flex: 1; overflow-y: auto; display: flex; align-items: flex-start;
+    justify-content: center; padding: 16px 40px 24px;
 }
+/* Centred by auto margins, not align-items: a stack taller than the stage
+   (a short window) then starts at the top and scrolls, where centring cut
+   the cover's top off out of reach. */
 .fs-cover-stack {
     display: flex; flex-direction: column; align-items: center; gap: 14px;
-    max-width: 500px; width: 100%;
+    max-width: 500px; width: 100%; margin: auto;
 }
 .fs-cover-wrap {
     /* A square budget that the box fills along the art's longer side: the
@@ -636,7 +674,9 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
        --cover-ar on load), so a tall or wide cover is shown edge to edge
        instead of letterboxed on a card. The back face (file info) shares
        the box, which is why the box and not the img takes the ratio. */
-    --fs-cover-budget: min(500px, 80vw);
+    /* The last term is the height left above the title and controls, so a
+       short window shrinks the cover instead of pushing it off the top. */
+    --fs-cover-budget: min(500px, 80vw, max(180px, calc(100dvh - 440px)));
     --cover-ar: 1;
     position: relative;
     width: min(var(--fs-cover-budget), calc(var(--fs-cover-budget) * var(--cover-ar)));
@@ -703,36 +743,51 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
 }
 .fs-bottom {
     position: relative; flex-shrink: 0; display: flex; flex-direction: column;
-    align-items: center; padding: 16px 24px 28px;
+    align-items: center; padding: 8px 24px 28px;
     padding-bottom: calc(28px + var(--safe-bottom));
-    background: var(--bg); border-top: 1px solid var(--border);
+    background: var(--bg);
 }
-.fs-title { font-size: 1.2rem; font-weight: 700; text-align: center; margin-bottom: 2px; }
+/* No rule across the screen: what is above (the notes under the cover, the
+   chapter list) fades out into the title instead of being cut by a line. */
+.fs-stage::after {
+    content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 28px; z-index: 4;
+    background: linear-gradient(to bottom, transparent, var(--bg)); pointer-events: none;
+}
+/* Three weights, top to bottom: the title, who it's by (a link, so the
+   accent), then where you are in it, quieter. */
+.fs-title {
+    font-size: 1.25rem; font-weight: 700; line-height: 1.25; text-align: center; margin-bottom: 4px;
+    max-width: 30rem; overflow-wrap: anywhere;
+}
 .fs-author { font-size: 0.9rem; text-align: center; margin-bottom: 2px; }
 .fs-author .author-link { color: var(--accent); text-decoration: none; cursor: pointer; }
 .fs-author .author-link:active, .fs-author .author-link:hover { color: var(--accent-hover); text-decoration: underline; }
 .fs-narrator { color: var(--text-muted); font-size: 0.85rem; font-style: italic; margin-bottom: 2px; }
 .fs-narrator:empty { display: none; }
-.fs-chapter { color: var(--accent); font-size: 0.8rem; margin-bottom: 4px; }
-.fs-progress-summary { font-size: 0.7rem; color: var(--text-muted); margin-bottom: 6px; }
+.fs-chapter { color: var(--text); opacity: 0.85; font-size: 0.8rem; font-weight: 500; text-align: center; margin: 2px 0 4px; }
+.fs-chapter:empty { display: none; }
+.fs-progress-summary { font-size: 0.72rem; color: var(--text-muted); margin: 4px 0 8px; font-variant-numeric: tabular-nums; }
 .fs-scrubber { width: 100%; max-width: 400px; margin-bottom: 2px; }
 .fs-scrubber input[type=range] { width: 100%; cursor: pointer; accent-color: var(--accent); }
 .fs-time-row {
     display: flex; justify-content: space-between; width: 100%;
     max-width: 400px; margin-top: -4px; margin-bottom: 8px;
 }
-.fs-time-elapsed, .fs-time-remaining { color: var(--text-muted); font-size: 0.75rem; }
-.fs-controls { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+.fs-time-elapsed, .fs-time-remaining { color: var(--text-muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.fs-controls { display: flex; align-items: center; gap: 14px; margin-bottom: 4px; }
 .fs-btn {
     background: none; border: none; color: var(--text); cursor: pointer;
     padding: 8px; display: flex; align-items: center; justify-content: center;
+    min-width: 44px; min-height: 44px;
 }
-.fs-btn:hover { color: var(--accent); }
 .fs-btn-play {
-    width: 56px; height: 56px; border-radius: 50%;
+    width: 60px; height: 60px; border-radius: 50%;
     background: var(--accent); color: #fff;
 }
-.fs-btn-play:hover { background: var(--accent-hover); color: #fff; }
+@media (hover: hover) {
+    .fs-btn:hover { color: var(--accent); }
+    .fs-btn-play:hover { background: var(--accent-hover); color: #fff; }
+}
 .skip-btn svg { width: 36px; height: 36px; }
 
 /* FS sleep */
@@ -741,27 +796,29 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
     background: none; border: none; color: var(--text-muted); cursor: pointer;
     padding: 8px; display: flex; align-items: center;
 }
-.fs-sleep-btn:hover { color: var(--accent); }
+@media (hover: hover) { .fs-sleep-btn:hover { color: var(--accent); } }
 .fs-sleep-btn.active { color: var(--accent); }
 .fs-sleep-indicator { font-size: 0.7rem; color: var(--accent); white-space: nowrap; }
+.fs-sleep-indicator:empty { display: none; }
 .fs-sleep-menu {
     display: none; position: absolute; bottom: calc(100% + 4px);
     left: 50%; transform: translateX(-50%); background: var(--card-bg);
     border: 1px solid var(--border); border-radius: 8px; padding: 4px;
-    min-width: 140px; box-shadow: 0 4px 12px var(--shadow); z-index: 10;
+    min-width: 170px; box-shadow: 0 4px 12px var(--shadow); z-index: 10;
 }
 .fs-sleep-menu.open { display: flex; flex-direction: column; }
 .fs-sleep-menu button {
-    display: block; width: 100%; padding: 8px 12px; background: none;
+    display: block; width: 100%; padding: 10px 14px; background: none;
     border: none; color: var(--text); text-align: left; cursor: pointer;
-    font-size: 0.85rem; border-radius: 4px;
+    font-size: 0.9rem; border-radius: 6px;
 }
-.fs-sleep-menu button:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.pp-sleep-menu button[hidden], .fs-sleep-menu button[hidden] { display: none; }
+@media (hover: hover) { .fs-sleep-menu button:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); } }
 
-/* Sleep and AirPlay share one row. The buttons are the same 44 px as the
-   sleep button was alone, so the Chapters button below keeps its height and
-   the chapters page's own back button still lands under the same thumb. */
-.fs-extras { display: flex; align-items: center; justify-content: center; gap: 16px; }
+/* Under the controls: sleep and AirPlay, then Transcript (an episode that
+   has one) on its own row. */
+.fs-extras { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.fs-extras-mid { display: flex; align-items: center; justify-content: center; gap: 16px; }
 .fs-airplay-btn {
     background: none; border: none; color: var(--text-muted); cursor: pointer;
     padding: 8px; display: flex; align-items: center;
@@ -773,13 +830,22 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
    There is deliberately no "on a speaker" colour: see setupAirPlay. */
 @media (hover: hover) { .fs-airplay-btn:hover { color: var(--accent); } }
 
-/* FS chapters — a page sitting to the right of the player, slid in on
-   demand. It has to be a sibling of .fs-bottom (not inside it): the old
-   inline list was capped at 250px under the controls, so a 40-chapter book
-   showed five rows in the bottom third of the screen. */
-.fs-chapter-list {
-    width: 100%; max-width: 400px; max-height: 250px; overflow-y: auto; margin-top: 0.5rem;
+/* Cover | Chapters. The row holds the notch's inset, so what is below it
+   needs none, and it lines up with the close button. */
+.fs-views {
+    flex-shrink: 0; display: flex; justify-content: center; gap: 4px;
+    padding: calc(10px + env(safe-area-inset-top, 0px)) 56px 0;
 }
+.fs-views button {
+    min-height: 44px; padding: 0 18px; border: none; background: none; cursor: pointer;
+    color: var(--text-muted); font-size: 0.9rem; font-weight: 600; border-radius: 999px;
+    -webkit-tap-highlight-color: transparent;
+}
+.fs-views button[aria-pressed="true"] { color: var(--text); background: var(--card-bg); }
+.fs-player.no-chapters .fs-views { visibility: hidden; }
+/* What the two share. Clipped, so the chapter list can wait off to the right;
+   the title, scrubber and controls below never move. */
+.fs-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 .fs-chapters-panel {
     position: absolute; inset: 0; z-index: 3; background: var(--bg);
     display: flex; flex-direction: column;
@@ -795,33 +861,11 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
    it; `settling` animates the last stretch either way. */
 .fs-player.dismissing { animation: none; }
 .fs-player.settling { transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1); }
-.fs-chapters-head {
-    flex-shrink: 0; display: flex; align-items: center; gap: 8px;
-    padding: 10px 12px; padding-top: calc(10px + env(safe-area-inset-top, 0px));
-    border-bottom: 1px solid var(--border);
-}
-.fs-chapters-back {
-    background: none; border: none; color: var(--accent); cursor: pointer;
-    font-size: 0.95rem; padding: 4px 6px;
-}
-.fs-chapters-heading { font-weight: 600; }
-/* The way back sits where the button that opened the page was: bottom
-   centre, under the same thumb. The header keeps its own back control for
-   anyone reaching from the top. */
-/* A wrapper, not the button: .text-btn's own padding would win over
-   anything set on the button itself. The bottom inset matches .fs-bottom's,
-   so this button lands at exactly the height of the Chapters button that
-   opened the page — the page turns under a thumb that doesn't move. */
-.fs-chapters-foot {
-    flex-shrink: 0; text-align: center;
-    padding-bottom: calc(28px + var(--safe-bottom));
-    border-top: 1px solid var(--border);
-}
 .fs-chapters-panel .fs-chapter-list {
-    /* min-height:0 or the list refuses to shrink below its content and
-       pushes the footer button off the bottom of the screen. */
-    flex: 1; min-height: 0; width: 100%; max-width: 640px; max-height: none;
-    margin: 0 auto; padding: 8px 12px;
+    /* min-height:0 or the list refuses to shrink below its content. */
+    flex: 1; min-height: 0; overflow-y: auto; width: 100%; max-width: 640px;
+    margin: 0 auto; padding: 8px 12px 24px;
+    isolation: isolate;
 }
 @media (prefers-reduced-motion: reduce) {
     .fs-chapters-panel { transition: none; }
@@ -853,14 +897,8 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
 .modal-body label {
     display: flex; justify-content: space-between; align-items: center; padding: 0.5rem 0;
 }
-.modal-body select {
-    padding: 0.5rem; background: var(--card-bg); border: 1px solid var(--border);
-    border-radius: var(--radius); color: var(--text); font-size: 0.9rem;
-}
+.modal-body select { flex-shrink: 0; margin-left: 0.75rem; }
 .modal-body .toggle-row { justify-content: space-between; }
-.modal-body input[type="checkbox"] {
-    width: 1.1rem; height: 1.1rem; accent-color: var(--accent); cursor: pointer;
-}
 .setting-hint { font-size: 0.7rem; color: var(--text-muted); margin-top: -0.5rem; }
 .server-info { padding-top: 1rem; border-top: 1px solid var(--border); font-size: 0.8rem; color: var(--text-muted); }
 .server-info p { margin-bottom: 0.25rem; }
@@ -919,17 +957,19 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
     .pod-follow-row { justify-content: center; }
 
     .fs-scroll {
-        padding: 20px 16px 12px;
-        padding-top: calc(50px + env(safe-area-inset-top, 0px));
+        padding: 12px 16px;
         flex-direction: column; gap: 16px; align-items: center;
         justify-content: flex-start;
     }
     /* Fill the width: 90vw is ~350px on a 390px phone (was capped at 280). */
-    .fs-cover-wrap { --fs-cover-budget: min(90vw, 420px); }
+    .fs-cover-wrap { --fs-cover-budget: min(90vw, 420px, max(180px, calc(100dvh - 400px))); }
     .fs-bottom {
-        padding: 10px 16px 12px;
+        padding: 4px 20px 12px;
         padding-bottom: calc(12px + var(--safe-bottom));
     }
+    /* The book page is centred on a phone: so are its button and actions. */
+    .detail-view > .play-btn-large { align-self: center; max-width: 340px; }
+    .detail-view > .detail-actions, .detail-view > .offline-controls { align-self: center; align-items: center; justify-content: center; }
 
     .tab span { font-size: 0.55rem; }
 }
@@ -947,10 +987,7 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
 .abb-go { padding: 0 1rem; background: var(--accent); color: #fff; border-radius: var(--radius); }
 /* Browse-by-category row under the search bar (shim catalogue). */
 .abb-browse { display: flex; gap: 0.5rem; padding: 0 1rem 0.75rem; border-bottom: 1px solid var(--border); }
-.abb-browse select {
-    flex: 1; min-width: 0; padding: 0.5rem 0.5rem; font-size: 16px;
-    background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text);
-}
+.abb-browse select { flex: 1; min-width: 0; font-size: 16px; }
 .abb-browse .abb-go { padding: 0.5rem 0.9rem; }
 .abb-more { display: block; width: 100%; text-align: center; }
 .abb-item { padding: 0.6rem 0.75rem; }
@@ -1037,8 +1074,20 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
 
 /* ── Podcasts: show page, episode rows, feed browser ── */
 .podcast-desc { margin: 0.25rem 1rem 0.5rem; }
-.podcast-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1rem; padding: 0 1rem 0.5rem; }
-.podcast-toggle { display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; color: var(--text-muted); }
+.podcast-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.6rem; padding: 0 1rem 0.5rem; }
+.podcast-toggle { display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; color: var(--text-muted); }
+/* A show's own settings: one card, the actions as pills on top, then a row
+   per setting with its name on the left and its choice on the right. */
+[data-pod-show] > .podcast-actions {
+    width: 100%; max-width: 34rem; align-self: flex-start;
+    padding: 0.75rem 0.9rem; border: 1px solid var(--border); border-radius: 12px;
+    background: color-mix(in srgb, var(--card-bg) 50%, transparent);
+}
+[data-pod-show] > .podcast-actions > .podcast-toggle {
+    flex: 1 1 100%; justify-content: space-between; min-height: 2.5rem; font-size: 0.9rem; color: var(--text);
+}
+[data-pod-show] > .podcast-actions > .podcast-toggle:has(input[type="checkbox"]) { justify-content: flex-start; }
+[data-pod-show] > .podcast-actions > [data-pod-status]:empty { display: none; }
 /* New-episode notifications: the show page's bell, and Settings' section. */
 .pod-bell-box:empty { display: none; }
 .pod-bell {
@@ -1123,7 +1172,16 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
 .an-more { align-self: center; }
 .episode-main { display: flex; align-items: center; position: relative; z-index: 1; }
 .episode-main .episode-open { flex: 1; min-width: 0; }
-.episode-title { font-weight: 500; }
+.episode-open .tracklist-title { min-width: 0; }
+.episode-title { font-weight: 500; overflow-wrap: anywhere; }
+/* The grey line under a title (App._episodeRowHtml): show, date, length and
+   badges. Each bit is one piece that never breaks inside, and the dot
+   before it is drawn here, in a strip the box clips at the left edge: a
+   wrapped line starts clean and none ends on a dot. */
+.ep-meta { display: block; overflow: hidden; margin-top: 0.15rem; line-height: 1.45; }
+.ep-meta-in { display: flex; flex-wrap: wrap; align-items: center; margin-left: -0.9em; }
+.ep-bit { position: relative; padding-left: 0.9em; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.ep-bit::before { content: '\00B7'; position: absolute; left: 0.32em; }
 .episode-row.is-played .episode-title { color: var(--text-muted); font-weight: 400; }
 .episode-add { padding: 0.3rem 0.7rem; background: var(--accent); color: #fff; border: none; border-radius: var(--radius); font-size: 0.8rem; flex-shrink: 0; }
 .episode-add:disabled { opacity: 0.7; }
@@ -1133,15 +1191,16 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
 /* ── Playlists ── */
 .playlist-info { flex: 1; min-width: 0; }
 .playlist-play { background: var(--accent); color: #fff; border: none; border-radius: 50%; width: 2.2rem; height: 2.2rem; flex-shrink: 0; font-size: 0.85rem; }
-.playlist-header { padding: 0.5rem 1rem 0; }
+.playlist-header { padding: 0.5rem 0.25rem 0; }
+.playlist-header .podcast-actions { padding: 0.6rem 0 0.4rem; }
 .playlist-header h3 { margin-bottom: 0.2rem; }
-.playlist-play-all { padding: 0.45rem 1rem; }
+.playlist-play-all { min-height: 2.5rem; padding: 0 1.1rem; border-radius: 999px; font-weight: 600; font-size: 0.9rem; }
 /* A smart playlist's Hide played switch and order, on the page itself */
 .playlist-controls { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; padding: 0.15rem 0 0.4rem; }
-.playlist-controls select { font-size: 0.85rem; padding: 0.2rem 0.3rem; border-radius: var(--radius); border: 1px solid var(--border); background: var(--card-bg); color: var(--text); }
+.playlist-controls .podcast-toggle { min-height: 2.25rem; }
 .playlist-editor .editor-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.5rem 1rem; color: var(--text-muted); font-size: 0.9rem; }
 .playlist-editor .editor-row input[type=text] { flex: 1; min-width: 10rem; font-size: 16px; padding: 0.45rem 0.6rem; border-radius: var(--radius); border: 1px solid var(--border); background: var(--card-bg); color: var(--text); }
-.playlist-editor select { font-size: 16px; padding: 0.35rem; border-radius: var(--radius); border: 1px solid var(--border); background: var(--card-bg); color: var(--text); }
+.playlist-editor select { font-size: 16px; }
 .editor-kind { flex-direction: column; align-items: flex-start !important; }
 .playlist-shows { display: flex; flex-direction: column; padding: 0 1rem; }
 .playlist-show { display: flex; align-items: center; gap: 0.6rem; padding: 0.4rem 0; border-bottom: 1px solid var(--border); font-size: 0.9rem; }
@@ -1182,9 +1241,9 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
 .fs-marks .ep-mark { margin-left: 0; padding: 0.15rem 0.45rem; }
 .fs-marks .ep-mark-ads { padding: 0.15rem 0.45rem; border: 1px solid color-mix(in srgb, var(--text-muted) 40%, transparent); }
 .episode-dlbtn[hidden] { display: none; }
-.episode-dlbtn { background: none; border: none; color: var(--text-muted); padding: 0.4rem 0.3rem; cursor: pointer; flex-shrink: 0; font-size: 0.75rem; min-width: 2rem; }
+.episode-dlbtn { background: none; border: none; color: var(--text-muted); padding: 0; cursor: pointer; flex-shrink: 0; font-size: 0.75rem; min-width: 2.5rem; min-height: 2.75rem; display: inline-flex; align-items: center; justify-content: center; }
 .episode-dlbtn.busy { color: var(--accent); }
-.episodes-head select { font-size: 0.85rem; padding: 0.2rem 0.3rem; border-radius: var(--radius); border: 1px solid var(--border); background: var(--card-bg); color: var(--text); text-transform: none; letter-spacing: 0; }
+.episodes-head select { font-size: 0.85rem; }
 .tracklist.filter-unplayed .episode-row.is-played,
 .tracklist.filter-downloaded .episode-row:not(.is-downloaded),
 .tracklist.filter-archived .episode-row:not(.is-archived) { display: none; }
@@ -1209,7 +1268,10 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
     flex-shrink: 0; width: 2.1rem; height: 2.1rem; margin: 0 0.45rem 0 0.25rem; padding: 0;
     display: inline-flex; align-items: center; justify-content: center;
     border-radius: 50%; border: 1.5px solid var(--accent); background: none; color: var(--accent); cursor: pointer;
+    position: relative;
 }
+/* The circle stays 34 px; what takes the tap is 44. */
+.episode-playbtn::after { content: ''; position: absolute; inset: -5px; }
 .episode-playbtn .i-pause, .ep-play-big .i-pause { display: none; }
 .episode-row.is-playing:not(.is-paused) .episode-playbtn { background: var(--accent); color: #fff; }
 .episode-row.is-playing:not(.is-paused) .episode-playbtn .i-play,
@@ -1272,7 +1334,7 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
 .watch-what { font-size: 0.85rem; font-weight: 600; }
 .watch-note { color: var(--text-muted); font-size: 0.8rem; line-height: 1.4; max-width: 28rem; }
 .watch-msg { color: var(--danger); font-size: 0.85rem; }
-.watch-pick { font-size: 16px; padding: 0.35rem; border-radius: var(--radius); border: 1px solid var(--border); background: var(--card-bg); color: var(--text); max-width: 100%; }
+.watch-pick { font-size: 16px; }
 /* A phone on its side: the video gets the height, the words go. */
 @media (orientation: landscape) and (max-height: 500px) {
     .watch-head { padding-top: 0.25rem; padding-bottom: 0.25rem; }
@@ -1345,8 +1407,8 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
 .tr-note { margin: 0.5rem 0; }
 .tr-note-top { margin: 0 0 0.6rem; padding: 0.5rem 0.7rem; border-left: 3px solid var(--border); font-size: 0.85rem; }
 
-/* Fullscreen player: an episode's title opens its page; Transcript sits
-   beside Chapters. */
+/* Fullscreen player: an episode's title opens its page (Transcript is
+   .fs-pill in .fs-extras). */
 .fs-title.is-link { cursor: pointer; }
 .fs-title.is-link::after { content: ' \203A'; color: var(--text-muted); font-weight: 400; }
-.fs-links { display: flex; gap: 1.5rem; justify-content: center; }
+

@@ -240,6 +240,7 @@
                     <button data-minutes="60">1 hour</button>
                     <button data-minutes="90">1.5 hours</button>
                     <button data-minutes="chapter">End of chapter</button>
+                    <button data-minutes="episode">End of episode</button>
                     <button id="pp-sleep-cancel" style="display:none">Cancel timer</button>
                 </div>
                 <div class="pp-sleep-indicator" id="pp-sleep-indicator"></div>
@@ -359,7 +360,7 @@
                         Play the next episode automatically
                         <input type="checkbox" id="setting-autoplay-next">
                     </label>
-                    <div class="setting-hint">An episode started from a show's page is followed by the next unplayed one below it, until the sleep timer stops it.</div>
+                    <div class="setting-hint">An episode started from a show's page is followed by the next unplayed one below it. To stop after just this one, set the sleep timer to End of episode. Playlists always play on.</div>
                     <div id="setting-finish"></div>
                     <label class="toggle-row">
                         Hide Collections tab
@@ -443,6 +444,13 @@
         <!-- Fullscreen player -->
         <div id="fs-player" class="fs-player hidden">
             <button class="fs-close" id="fs-close" aria-label="Close">&times;</button>
+            <!-- Above the controls: the artwork, or the chapter list in its
+                 place. Swipe between them (App._wireFsSwipe) or use these. -->
+            <div class="fs-views" id="fs-views" role="group" aria-label="Show">
+                <button type="button" id="fs-view-cover" aria-pressed="true">Cover</button>
+                <button type="button" id="fs-view-chapters" aria-pressed="false">Chapters</button>
+            </div>
+            <div class="fs-stage">
             <div class="fs-scroll">
                 <div class="fs-cover-stack">
                     <div class="fs-cover-wrap" id="fs-cover-wrap" role="button" tabindex="0" aria-label="Show file info">
@@ -460,6 +468,10 @@
                         <button class="fs-description-toggle" id="fs-description-toggle" type="button" hidden>Read more</button>
                     </div>
                 </div>
+            </div>
+            <div class="fs-chapters-panel" id="fs-chapters-panel" aria-hidden="true">
+                <div id="fs-chapter-list" class="fs-chapter-list hidden"></div>
+            </div>
             </div>
             <div class="fs-bottom">
                 <div class="fs-title" id="fs-title"></div>
@@ -493,6 +505,7 @@
                     </button>
                 </div>
                 <div class="fs-extras">
+                <div class="fs-extras-mid">
                 <div class="fs-sleep-wrap">
                     <button class="fs-sleep-btn" id="fs-sleep">
                         <svg width="28" height="28" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M25 17.79A11 11 0 1 1 13.21 5 8.5 8.5 0 0 0 25 17.79z"/><text x="18" y="12" font-size="6" font-weight="bold" fill="currentColor" stroke="none" font-family="sans-serif">z</text><text x="22" y="8" font-size="7" font-weight="bold" fill="currentColor" stroke="none" font-family="sans-serif">z</text><text x="26" y="3.5" font-size="8" font-weight="bold" fill="currentColor" stroke="none" font-family="sans-serif">z</text></svg>
@@ -507,6 +520,7 @@
                         <button data-minutes="60">1 hour</button>
                         <button data-minutes="90">1.5 hours</button>
                         <button data-minutes="chapter">End of chapter</button>
+                        <button data-minutes="episode">End of episode</button>
                         <button id="fs-sleep-cancel" style="display:none">Cancel timer</button>
                     </div>
                 </div>
@@ -516,25 +530,9 @@
                     <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5.64 17.36A9 9 0 1 1 18.36 17.36"/><path d="M8.46 14.54A5 5 0 1 1 15.54 14.54"/><path d="M12 15l5 6H7z" fill="currentColor" stroke="none"/></svg>
                 </button>
                 </div>
-                <div class="fs-links">
-                    <button class="text-btn" id="fs-toggle-chapters">Chapters &rsaquo;</button>
-                    <!-- A podcast episode whose feed has a transcript: opens the
-                         episode's page on it (Player.updateUI shows it). -->
-                    <button class="text-btn hidden" id="fs-open-transcript">Transcript &rsaquo;</button>
-                </div>
-            </div>
-            <!-- Chapters as a page to the right of the player: swipe left to
-                 open it (two fingers anywhere, one finger on the artwork), or
-                 tap Chapters. Full height, so a long book shows more than the
-                 handful of rows the old inline panel had room for. -->
-            <div class="fs-chapters-panel" id="fs-chapters-panel" aria-hidden="true">
-                <div class="fs-chapters-head">
-                    <button class="fs-chapters-back" id="fs-chapters-back" aria-label="Back to player">&lsaquo; Player</button>
-                    <span class="fs-chapters-heading">Chapters</span>
-                </div>
-                <div id="fs-chapter-list" class="fs-chapter-list hidden"></div>
-                <div class="fs-chapters-foot">
-                    <button class="text-btn" id="fs-chapters-back-foot">&lsaquo; Player</button>
+                <!-- A podcast episode whose feed has a transcript: opens the
+                     episode's page on it (Player.updateUI shows it). -->
+                <button class="fs-pill hidden" id="fs-open-transcript" type="button">Transcript &rsaquo;</button>
                 </div>
             </div>
         </div>

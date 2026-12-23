@@ -11,6 +11,7 @@ const Player = {
     sleepTimerId: null,
     sleepEndTime: null,
     sleepEndOfChapter: false,
+    sleepEndOfEpisode: false,
     savedVolume: 1,
     syncInterval: null,
     lastSyncTime: 0,
@@ -406,6 +407,9 @@ const Player = {
         this._audioRecoveryAttempts = 0;
 
         this.item = item;
+        // "End of episode" means nothing to a book: left set, the moon stayed
+        // lit with "Episode" beside it for as long as the book played.
+        if (!item.episodeId && this.sleepEndOfEpisode) this.clearSleep();
         this.chapters = item.media?.chapters || [];
         this.tracks = item.media?.audioFiles || [];
         this._prewarmedFromTrackIndex = -1;
@@ -536,7 +540,11 @@ const Player = {
     // episode, a replay, or a resume inside the intro).
     _introTarget(t) {
         const p = this._skipPoints();
-        if (p?.start && t < p.start) { this._logSeekCall('intro-skip', p.start); return p.start; }
+        if (p?.start && t < p.start) {
+            this._logSeekCall('intro-skip', p.start);
+            this._skipLanded = p.start;
+            return p.start;
+        }
         return t;
     },
 
@@ -552,6 +560,7 @@ const Player = {
         if (prev == null || gt - prev > 10 || gt < prev) {
             // A jump that lands inside an ad was chosen (a seek back into
             // it): that ad is left to play, with the button.
+            if (prev != null) this._skipLanded = null;
             if (prev != null) this._adChosen = this._adPlan()?.auto.find(a => gt >= a.start && gt < a.end) || null;
             return;
         }
@@ -573,10 +582,24 @@ const Player = {
     _pillAd: null,
     _adChosen: null,    // an auto ad the listener seeked into on purpose
     _adLate: false,     // the ad list arrived after playback had started
+    _skipLanded: null,  // where an automatic skip (intro or ad) last put us
+    // A short stretch between two things that are skipped is the lead-in to
+    // the second ("before we go any further, we've got news of a big sale",
+    // 18 s between the pre-roll and the Club Fish promo in every Fish
+    // episode), so it goes too. Generous in a show's opening, where that is
+    // what it nearly always is; short later on, where it could be the show.
+    AD_GAP_OPENING_S: 30,
+    AD_GAP_S: 8,
+    AD_OPENING_S: 300,
+    _adAfter(auto, t) {
+        const gap = t < this.AD_OPENING_S ? this.AD_GAP_OPENING_S : this.AD_GAP_S;
+        return auto.find(a => a !== this._adChosen && a.start <= t + gap && t < a.end - 0.5) || null;
+    },
     _setAnalysisFor(item) {
         this._analysis = null;
         this._adChosen = null;
         this._adLate = false;
+        this._skipLanded = null;
         this._paintAdPill(null);
         const a = item?.episodeId ? item.media?.analysis : null;
         if (!a?.ads?.length) return;
@@ -619,16 +642,27 @@ const Player = {
             // part-way through one, a list that arrived late); so does any
             // ad on the first tick after a late list.
             const entering = gt >= ad.start && gt < ad.end - 0.5 && (prev < ad.start || ad.start < 1.5 || late);
-            if (!entering) continue;
-            // Back-to-back ads (a break of several): land past all of them.
+            // Still in the lead-in after a skip (the intro's, whose landing
+            // point was chosen before the ad list was here).
+            const leadIn = this._skipLanded != null && gt >= this._skipLanded && gt < ad.start
+                && this._adAfter(plan.auto, this._skipLanded) === ad;
+            if (!entering && !leadIn) continue;
+            // A break of several, back to back or a lead-in apart: land past
+            // all of them.
             let to = ad.end;
             for (let n = 0; n < 10; n++) {
-                const next = plan.auto.find(a => a.start <= to + 0.5 && to < a.end - 0.5);
+                const next = this._adAfter(plan.auto, to);
                 if (!next) break;
                 to = next.end;
             }
             this._lastTickGt = null;
             this._paintAdPill(null);
+            // Ads to the very end: the episode is over. A seek to the last
+            // instant can land without an `ended`, which left it unplayed
+            // and the queue standing still.
+            const dur = this.getTotalDuration();
+            if (dur > 60 && to >= dur - 2) { this._skipOutro(); return true; }
+            this._skipLanded = to;
             this.loadTime(to, 'ad-skip', { keepPaused: true });
             return true;
         }
@@ -1449,7 +1483,10 @@ const Player = {
 
     startSleep(minutes) {
         this.clearSleep();
-        if (minutes === 'chapter') { this.sleepEndOfChapter = true; this.setSleepActive(true); return; }
+        if (minutes === 'chapter') { this.sleepEndOfChapter = true; this.setSleepActive(true); this.setSleepDisplay('Chapter'); return; }
+        // Stops at the end of the episode instead of going on to the next
+        // one: App._nextQueued answers null while it is set.
+        if (minutes === 'episode') { this.sleepEndOfEpisode = true; this.setSleepActive(true); this.setSleepDisplay('Episode'); return; }
         this.sleepEndTime = Date.now() + minutes * 60000;
         this.sleepTimerId = setInterval(() => {
             const remaining = this.sleepEndTime - Date.now();
@@ -1475,7 +1512,7 @@ const Player = {
 
     clearSleep() {
         if (this.sleepTimerId) { clearInterval(this.sleepTimerId); this.sleepTimerId = null; }
-        this.sleepEndTime = null; this.sleepEndOfChapter = false;
+        this.sleepEndTime = null; this.sleepEndOfChapter = false; this.sleepEndOfEpisode = false;
         this.setSleepActive(false); this.setSleepDisplay('');
     },
 
@@ -1772,6 +1809,12 @@ const Player = {
             });
         };
         const fsCh = document.getElementById('fs-chapter-list');
+        const hasCh = !!this.chapters?.length;
+        document.getElementById('fs-player').classList.toggle('no-chapters', !hasCh);
+        // The list can be up while a queue moves to the next episode.
+        if (fsCh && !fsCh.classList.contains('hidden') && fsCh.dataset.key !== App?._fsChaptersKey?.()) {
+            if (hasCh) App?.renderFsChapters?.(); else App?.showFsChapters?.(false);
+        }
         if (fsCh && !fsCh.classList.contains('hidden'))
             updateChapterItems(fsCh.querySelectorAll('.tracklist-item[data-index]'), 'index');
         // Detail view chapter list (data-index items inside #content)
@@ -1828,6 +1871,7 @@ const Player = {
 
     async syncProgress(finished = false, opts = {}) {
         if (!this.item) return;
+        const item = this.item;
         const gt = this.getGlobalTime(), dur = this.getTotalDuration();
         const now = Date.now();
         // Only count wall-clock time as listened while audio was running.
@@ -1835,7 +1879,16 @@ const Player = {
         this.lastSyncTime = now;
         this._saveLocalPos(finished);
         try {
-            if (this.session) await ABS.syncSession(this.session.id, gt, dur, listened, opts);
+            if (this.session) {
+                await ABS.syncSession(this.session.id, gt, dur, listened, opts);
+                // The end of the audio is the end, whatever the listed length
+                // says. A session sync carries only the position, and a host
+                // that inserts ads can serve a file minutes shorter than its
+                // feed claims: the server saw "175 s left" and kept the
+                // episode in Continue Listening for good (2026-12-23).
+                if (finished && item.episodeId) await ABS.updateProgress(`${item.id}/${item.episodeId}`,
+                    { isFinished: true, progress: 1, currentTime: dur, duration: dur }, opts);
+            }
             // An episode's progress is its own: /api/me/progress/:item/:episode.
             // An episode's ordinary sync says nothing about "played": an
             // explicit isFinished:false is "Mark unplayed" to the server, and
