@@ -416,6 +416,7 @@ main {
 .pick-doze { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13.5px; color: var(--text-muted); }
 .pick-doze span { flex: 1; min-width: 0; line-height: 1.2; }
 .pick-doze button { height: 44px; padding: 0 12px; border-radius: 14px; background: var(--surface-2); font-size: 14px; font-weight: 600; white-space: nowrap; }
+@media (max-width: 359px) { .pick-doze { flex-wrap: wrap; } .pick-doze span { flex: 1 0 100%; } .pick-doze button { flex: 1 1 auto; padding: 0 6px; } }
 .pk-ic .ic { width: 22px; height: 22px; }
 .pk-ic .ic + .ic, .is-on .pk-ic .ic:first-child, .is-playing .pk-ic .ic:first-child { display: none; }
 .is-on .pk-ic .ic + .ic, .is-playing .pk-ic .ic + .ic { display: block; }
