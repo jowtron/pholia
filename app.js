@@ -2904,6 +2904,7 @@ const App = {
     TAB_CACHE_FRESH_MS: 30000,
 
     async _renderTab(tab, produce, bind) {
+        if (!this.libraries.length && this._libsLoaded) { this.setContent(this._noLibrariesHtml()); return; }
         const key = this._tabKey(tab);
         this._tabLast = { key, produce, bind };
         const cached = this._tabCache[key];
@@ -3195,6 +3196,7 @@ const App = {
         }, () => {});
     },
 
+    _noLibrariesHtml() { return '<div class="empty-state stacked"><b>No libraries yet</b><span>This account can see no library on the server. Whoever runs it can add one, or give you access.</span></div>'; },
     LISTEN_SECS: ['note', 'pick', 'phone', 'go', 'today', 'added', 'more', 'wait'],
     _paintListen() {
         const root = this._listenOnScreen() ? document.querySelector('#content .listen') : null;
@@ -3301,7 +3303,7 @@ const App = {
 
         const any = got.some(g => g.d.data);
         if (!libs.length) {
-            out.pick = this._libsLoaded ? '<div class="empty-state stacked"><b>No libraries yet</b><span>This account can see no library on the server. Whoever runs it can add one, or give you access.</span></div>' : '<div class="loading">Loading</div>';
+            out.pick = this._libsLoaded ? this._noLibrariesHtml() : '<div class="loading">Loading</div>';
         } else if (!pick) {
             if (!any && waiting.length) out.pick = '<div class="loading">Loading</div>';
             else if (any && !waiting.length) out.pick = '<div class="empty-state stacked pick-none"><b>Nothing on the go</b><span>Start a book or an episode and it waits for you here, at the place you stopped.</span><button class="play-btn-large" data-do="library">Open Library</button></div>';
