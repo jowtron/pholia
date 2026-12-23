@@ -346,6 +346,9 @@ html.hide-collections #lib-rows [data-row="collections"] { display: none; }
    drag so it grows out from under the header. Content below simply moves
    down with it — no overlay, nothing covered. */
 .inline-search { height: 0; overflow: hidden; flex-shrink: 0; }
+/* The one on the whole-feed page is not pulled down: it is just there. */
+#content .inline-search { height: auto; overflow: visible; }
+#content .inline-search .search-bar { padding: 4px 0 10px; }
 .inline-search.settling { transition: height 0.2s cubic-bezier(0.4, 0, 0.2, 1); }
 .inline-search .search-bar { padding: 7px 4px 7px var(--gutter); }
 /* Dropped the moment a back-drag starts so the content tracks the finger. */
@@ -1241,7 +1244,7 @@ body.fs-open .tray .tray-more { display: none; }
 /* Author page header: photo (tap for the lightbox) and a clamped bio. */
 .author-header { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; padding: 1rem 1rem 0.5rem; }
 .author-photo { width: 160px; height: 160px; object-fit: cover; border-radius: 50%; cursor: zoom-in; box-shadow: 0 4px 16px var(--shadow); }
-.author-bio { font-size: 0.9rem; line-height: 1.45; color: var(--text-muted); white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; max-width: 40rem; }
+.author-bio { font-size: 0.9rem; line-height: 1.45; color: var(--text-muted); white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; max-width: 40rem; margin-bottom: 18px; }
 .author-bio.open { display: block; -webkit-line-clamp: unset; }
 
 /* ── Podcasts: show page, episode rows, feed browser ── */
@@ -1280,6 +1283,7 @@ body.fs-open .tray .tray-more { display: none; }
     padding: 0.35rem 0.85rem; border: 1px solid var(--border); border-radius: 999px;
     background: none; color: var(--text-muted); font-size: 0.8rem; cursor: pointer;
 }
+.pod-follow, .pod-bell { min-height: 36px; }
 .pod-follow.is-on { color: var(--accent); border-color: var(--accent); }
 .pod-follow-cta { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); font-weight: 600; font-size: 0.9rem; padding: 0.45rem 1.1rem; }
 .pod-follow:disabled { opacity: 0.6; cursor: default; }
@@ -1365,12 +1369,13 @@ body.fs-open .tray .tray-more { display: none; }
 .episode-add { padding: 0.3rem 0.7rem; background: var(--accent-fill); color: var(--on-accent); border: none; border-radius: var(--radius); font-size: 0.8rem; flex-shrink: 0; }
 .episode-add:disabled { opacity: 0.7; }
 .episode-actions { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; align-items: center; }
-.podcast-add-bar { display: flex; justify-content: flex-end; padding: 0 0.5rem; }
+.podcast-add-bar { display: flex; justify-content: flex-end; }
+.podcast-add-bar .text-btn { min-height: 40px; padding-right: 0; }
 
 /* ── Playlists ── */
 .playlist-info { flex: 1; min-width: 0; }
 .playlist-play { background: var(--accent-fill); color: var(--on-accent); border: none; border-radius: 50%; width: 2.2rem; height: 2.2rem; flex-shrink: 0; font-size: 0.85rem; }
-.playlist-header { padding: 0.5rem 0.25rem 0; }
+.playlist-header { padding: 0; }
 .playlist-header .podcast-actions { padding: 0.6rem 0 0.4rem; }
 .playlist-header h3 { margin-bottom: 0.2rem; }
 .playlist-play-all { min-height: 2.5rem; padding: 0 1.1rem; border-radius: 999px; font-weight: 600; font-size: 0.9rem; }
