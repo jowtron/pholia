@@ -936,19 +936,16 @@ const App = {
                     this._offerPasswordReset();
                 } else {
                     // Network error or server down — keep credentials, show main UI
+                    if (!e.isNetwork && !e.status) console.error('launch', e);
                     this._offlineMode = true;
                     // With cached shelves painted there's nothing better to show:
                     // what is on the phone plays, and visibilitychange/online retry.
                     if (cachedLibs) { this._paintListen(); return; }
                     this.showMain();
                     const serverLink = ABS.serverUrl || savedServer || '';
-                    this.setContent(
-                        '<div class="loading">' +
-                        'Could not reach server. Your session is saved.' +
-                        (serverLink ? `<br><a href="${serverLink}" target="_blank" style="color:var(--accent);font-size:0.85rem">Open server to test connection</a>` : '') +
-                        '<br><button id="retry-connect" class="text-btn" style="margin-top:1rem;font-size:1rem">Retry</button>' +
-                        '</div>'
-                    );
+                    this.setContent('<div class="empty-state stacked"><b>Could not reach server</b><span>Your session is saved.</span>'
+                        + (serverLink ? `<a class="text-btn" href="${esc(serverLink)}" target="_blank">Open server to test connection</a>` : '')
+                        + '<button id="retry-connect" class="play-btn-large">Retry</button></div>');
                     document.getElementById('retry-connect')?.addEventListener('click', () => this.retryConnect());
                     return;
                 }
@@ -1294,12 +1291,7 @@ const App = {
                 document.getElementById('login-error').textContent = 'Session expired. Please log in again.';
                 this._offerPasswordReset();
             } else if (bare) {
-                this.setContent(
-                    '<div class="loading">' +
-                    'Still unable to reach server.' +
-                    '<br><button id="retry-connect" class="text-btn" style="margin-top:1rem;font-size:1rem">Retry</button>' +
-                    '</div>'
-                );
+                this.setContent('<div class="empty-state stacked"><b>Still unable to reach server</b><button id="retry-connect" class="play-btn-large">Retry</button></div>');
                 document.getElementById('retry-connect')?.addEventListener('click', () => this.retryConnect());
             }
         }
@@ -3186,8 +3178,8 @@ const App = {
     _listenOnScreen() { return this.currentTab === 'home' && !this.navStack.length && !this._inlineSearching && !document.getElementById('retry-connect'); },
 
     showHome() {
+        this._listenHtml = {};   // before setContent: it ends in paintPlayingEpisode, which paints here
         this.setContent('<div class="listen">' + this.LISTEN_SECS.map(s => `<section data-sec="${s}"></section>`).join('') + '</div>');
-        this._listenHtml = {};
         const root = document.querySelector('#content .listen');
         root.addEventListener('click', (e) => this._listenTap(e));
         this._paintListen();

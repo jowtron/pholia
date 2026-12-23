@@ -382,7 +382,7 @@ main {
 .sec button { margin: -12px -8px; padding: 12px 8px; font-size: 15px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--accent); white-space: nowrap; }
 .sec-none { font-size: 15px; line-height: 1.45; color: var(--text-muted); }
 .rows, .chapters { list-style: none; }
-.rows-more { min-height: 44px; padding-left: 0; font-size: 15px; font-weight: 600; }
+.text-btn.rows-more { min-height: 44px; padding-left: 0; font-size: 15px; font-weight: 600; }
 
 /* ── Listen ── */
 .listen > section:empty { display: none; }
@@ -560,7 +560,7 @@ main {
 }
 
 /* ── List items ── */
-.list-view { display: flex; flex-direction: column; gap: 0.25rem; }
+.list-view { display: flex; flex-direction: column; gap: 0.25rem; margin: 0 -0.75rem; }
 .list-item {
     display: flex; align-items: center; gap: 0.75rem;
     padding: 0.75rem; border-radius: var(--radius); cursor: pointer;
@@ -591,7 +591,7 @@ main {
 .book-page, .show-page, .episode-page { max-width: 46rem; margin: 0 auto; }
 .hero { position: relative; }
 /* The lamp behind the cover. It must not widen the page's scroller. */
-.hero::before { left: calc(-1 * var(--gutter)); right: calc(-1 * var(--gutter)); top: -120px; height: 440px; }
+.hero::before { left: calc(-1 * var(--gutter)); right: calc(-1 * var(--gutter)); top: -10px; height: 380px; }
 .hero > * { position: relative; }
 .detail-cover { display: block; width: auto; height: auto; max-width: 100%; max-height: 230px; min-height: 60px; margin: 0 auto 18px; border-radius: 9px; background: var(--card-bg); box-shadow: 0 14px 36px var(--shadow); cursor: zoom-in; }
 .hero h2 { font-size: 26px; line-height: 1.12; font-weight: 800; letter-spacing: -0.02em; margin-bottom: 6px; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
@@ -1140,14 +1140,6 @@ body.fs-open .tray .tray-more { display: none; }
     /* ~2.6 cards per viewport so the third is visibly cut off (130px cards
        used to fit exactly three on a 390px phone — looked like a grid). */
     .h-scroll .card { width: 120px; }
-
-}
-    .detail-cover { max-width: 180px; max-height: 180px; }
-    /* A flex row ignores text-align: centre Follow and the bell like the rest. */
-    .pod-follow-row { justify-content: center; }
-
-    /* The book page is centred on a phone: so are its button and actions. */
-    .detail-view > .play-btn-large { align-self: center; max-width: 340px; }
 }
 
 @media (min-width: 768px) {
@@ -1441,7 +1433,7 @@ body.fs-open .tray .tray-more { display: none; }
    them cost a scroll nothing. */
 .episode-row { --p: 0; --row-bg: var(--content-bg); }
 .episode-playbtn {
-    position: relative; flex-shrink: 0; width: 44px; height: 44px; margin: 0 -4px 0 10px; padding: 0; border-radius: 50%;
+    position: relative; flex-shrink: 0; width: 44px; height: 44px; margin: 0 0 0 10px; padding: 0; border-radius: 50%;
     display: inline-flex; align-items: center; justify-content: center; color: var(--text); cursor: pointer; -webkit-tap-highlight-color: transparent;
     background: radial-gradient(circle closest-side, var(--row-bg) calc(100% - 3px), transparent calc(100% - 2.4px)), conic-gradient(var(--accent-fill) calc(var(--p) * 1%), var(--border-strong) 0);
 }
