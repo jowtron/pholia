@@ -159,26 +159,36 @@
 
         <!-- Main app -->
         <div id="main-screen" class="screen">
-            <!-- Header -->
+            <!-- Header. A tab's root shows its name large, with Downloads and
+                 Settings on the right; in Library the name is the library's
+                 and the (native) menu lies over it. A page pushed on a tab
+                 shows Back, its name once you have scrolled past its own
+                 heading, and ⋯ when it has a menu (App._syncChrome). -->
             <header id="header">
-                <div class="header-left">
-                    <button id="back-btn" class="icon-btn hidden">&larr;</button>
-                    <h2 id="header-title">Home</h2>
+                <button id="back-btn" class="icon-btn hidden" aria-label="Back"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5-7 7 7 7"/></svg></button>
+                <div class="header-titles">
+                    <div id="header-eyebrow"></div>
+                    <div class="header-title-row">
+                        <h2 id="header-title">Listen</h2>
+                        <!-- Library selector -->
+                        <div id="library-selector" class="hidden">
+                            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg>
+                            <select id="library-select" aria-label="Library"></select>
+                        </div>
+                    </div>
                 </div>
                 <div class="header-right">
                     <button id="abb-btn" class="icon-btn hidden" title="Add from AudioBookBay" aria-label="Add from AudioBookBay">
                         <img src="icons/abb.svg" alt="" width="22" height="22">
                     </button>
-                    <button id="search-btn" class="icon-btn">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-                    </button>
-                    <button id="settings-btn" class="icon-btn">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
-                    </button>
+                    <button id="downloads-btn" class="icon-btn" title="Downloads" aria-label="Downloads"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg></button>
+                    <button id="settings-btn" class="icon-btn" title="Settings" aria-label="Settings"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/></svg></button>
+                    <button id="page-more" class="icon-btn hidden" title="More" aria-label="More" aria-haspopup="menu"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle class="f" cx="5.5" cy="12" r="1.7"/><circle class="f" cx="12" cy="12" r="1.7"/><circle class="f" cx="18.5" cy="12" r="1.7"/></svg></button>
                 </div>
             </header>
 
-            <!-- Search overlay -->
+            <!-- The Search tab: its field and results stand in for the header
+                 and the content while the tab's root is showing. -->
             <div id="search-overlay" class="hidden">
                 <div class="search-bar">
                     <span class="search-wrap">
@@ -187,13 +197,21 @@
                     </span>
                     <button id="search-cancel" class="text-btn">Cancel</button>
                 </div>
+                <!-- Where to look: every library, or one (App._paintSearchScope) -->
+                <div id="search-scope" class="chips" role="group" aria-label="Search in"></div>
                 <div id="search-results"></div>
             </div>
 
-            <!-- Library selector -->
-            <div id="library-selector" class="hidden">
-                <select id="library-select"></select>
-            </div>
+            <!-- Library's rows, for the kind of library showing
+                 (App.updateMediaType); it remembers which was last open. -->
+            <nav id="lib-rows" class="subtabs" aria-label="Library sections">
+                <button data-row="latest">Latest</button>
+                <button data-row="library"><span id="lib-row-name">Books</span><small id="lib-count"></small></button>
+                <button data-row="series">Series</button>
+                <button data-row="authors">Authors</button>
+                <button data-row="collections">Collections</button>
+                <button data-row="playlists">Playlists</button>
+            </nav>
 
             <!-- Search bar revealed by dragging the list down from the top
                  (see _wireContentGestures); dragging up puts it away again.
@@ -212,25 +230,6 @@
             <!-- Content area -->
             <main id="content"></main>
 
-            <!-- Mini player -->
-            <div id="player-bar" class="hidden">
-                <img class="pp-cover" id="pp-cover" src="" alt="">
-                <div class="pp-info" id="pp-info-area">
-                    <div class="pp-track" id="pp-track"></div>
-                    <div class="pp-narrator"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M20.6 14.6a.8.8 0 0 0-1-.9A7.2 7.2 0 0 1 10.3 4.4a.8.8 0 0 0-.9-1A8.8 8.8 0 1 0 20.6 14.6z"/></svg><span id="pp-narrator"></span></div>
-                </div>
-                <div class="pp-scrubber rail-wrap">
-                    <div class="rail"><span class="rail-ads" id="pp-rail-ads"></span><i class="rail-fill" id="pp-rail-fill"></i></div>
-                    <input type="range" id="pp-seek" class="rail-input" aria-label="Position" value="0" min="0" max="100" step="0.1" style="font-size:16px">
-                </div>
-                <div class="pp-time" id="pp-time">0:00 / 0:00</div>
-                <button class="pp-btn pp-sleep-btn" id="pp-sleep" title="Sleep timer" aria-label="Sleep timer"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.2A8 8 0 0 1 9.8 4a8 8 0 1 0 10.2 10.2z"/></svg></button>
-                <div class="pp-controls">
-                    <button class="pp-btn pp-play" id="pp-play" aria-label="Play or pause"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M8 5.2v13.6a1 1 0 0 0 1.5.860l11-6.8a1 1 0 0 0 0-1.72l-11-6.8A1 1 0 0 0 8 5.2z"/></svg></button>
-                </div>
-                <div class="pp-line" aria-hidden="true"><i class="rail-fill" id="pp-line-fill"></i></div>
-            </div>
-
             <!-- After a sleep-timer stop: go back to before you nodded off
                  (App._paintDoze), until something plays. -->
             <div id="doze-bar" class="doze hidden"></div>
@@ -241,39 +240,38 @@
                 <button id="update-btn">Update now</button>
             </div>
 
-            <!-- Tab bar -->
-            <nav id="tab-bar">
-                <button class="tab active" data-tab="home">
-                    <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-                    <span>Home</span>
-                </button>
-                <button class="tab" data-tab="library">
-                    <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-                    <span>Library</span>
-                </button>
-                <button class="tab" data-tab="latest" style="display:none">
-                    <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-                    <span>Latest</span>
-                </button>
-                <button class="tab" data-tab="playlists" style="display:none">
-                    <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h13M3 12h13M3 18h9"/><path d="m17 15 5 3-5 3z"/></svg>
-                    <span>Playlists</span>
-                </button>
-                <button class="tab" data-tab="series">
-                    <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="6" height="18" rx="1"/><rect x="9" y="3" width="6" height="18" rx="1"/><rect x="16" y="3" width="6" height="18" rx="1"/></svg>
-                    <span>Series</span>
-                </button>
-                <button class="tab" data-tab="collections">
-                    <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
-                    <span>Collections</span>
-                </button>
-                <button class="tab" data-tab="authors">
-                    <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-                    <span>Authors</span>
-                </button>
-                <div id="build-version">dev</div>
-                <div id="sw-build"></div>
-            </nav>
+            <!-- The dock: the mini player and the three tabs are one slab. -->
+            <div class="dock-fade" aria-hidden="true"></div>
+            <div id="dock">
+                <!-- Mini player -->
+                <div id="player-bar" class="hidden">
+                    <img class="pp-cover" id="pp-cover" src="" alt="">
+                    <div class="pp-info" id="pp-info-area">
+                        <div class="pp-track" id="pp-track"></div>
+                        <div class="pp-narrator"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M20.6 14.6a.8.8 0 0 0-1-.9A7.2 7.2 0 0 1 10.3 4.4a.8.8 0 0 0-.9-1A8.8 8.8 0 1 0 20.6 14.6z"/></svg><span id="pp-narrator"></span></div>
+                    </div>
+                    <div class="pp-scrubber rail-wrap">
+                        <div class="rail"><span class="rail-ads" id="pp-rail-ads"></span><i class="rail-fill" id="pp-rail-fill"></i></div>
+                        <input type="range" id="pp-seek" class="rail-input" aria-label="Position" value="0" min="0" max="100" step="0.1" style="font-size:16px">
+                    </div>
+                    <div class="pp-time" id="pp-time">0:00 / 0:00</div>
+                    <button class="pp-btn pp-sleep-btn" id="pp-sleep" title="Sleep timer" aria-label="Sleep timer"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.2A8 8 0 0 1 9.8 4a8 8 0 1 0 10.2 10.2z"/></svg></button>
+                    <div class="pp-controls">
+                        <button class="pp-btn pp-play" id="pp-play" aria-label="Play or pause"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M8 5.2v13.6a1 1 0 0 0 1.5.860l11-6.8a1 1 0 0 0 0-1.72l-11-6.8A1 1 0 0 0 8 5.2z"/></svg></button>
+                    </div>
+                    <div class="pp-line" aria-hidden="true"><i class="rail-fill" id="pp-line-fill"></i></div>
+                </div>
+                <nav id="tab-bar">
+                    <button class="tab active" data-tab="home"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 15v-3a7.5 7.5 0 0 1 15 0v3"/><rect x="3" y="14" width="4.5" height="6.5" rx="2"/><rect x="16.5" y="14" width="4.5" height="6.5" rx="2"/></svg><span>Listen</span></button>
+                    <button class="tab" data-tab="library"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="4" height="16" rx="1"/><rect x="10" y="4" width="4" height="16" rx="1"/><path d="m16.5 6.5 2.9-.8 3 11.6-2.9.8z" transform="translate(-1.5 1)"/></svg><span>Library</span></button>
+                    <button class="tab" data-tab="search"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg><span>Search</span></button>
+                </nav>
+                <!-- Not shown (Settings has both); deploy.yml stamps the first. -->
+                <div class="build-marks" hidden>
+                    <div id="build-version">dev</div>
+                    <div id="sw-build"></div>
+                </div>
+            </div>
         </div>
 
         <!-- Settings modal -->
