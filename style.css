@@ -1157,13 +1157,13 @@ body.fs-open .tray .tray-more { display: none; }
 }
 
 /* ── Add audiobook (ABS_shim ABB → Real-Debrid) ── */
-.abb-search { display: flex; gap: 0.5rem; }
+.abb-search.search-bar { display: flex; gap: 0.5rem; padding: 4px 0 10px; border-bottom: none; }
 .abb-search input { flex: 1; min-width: 0; }
 .abb-search .search-wrap input { font-size: 16px; }
-.abb-go { padding: 0 1rem; background: var(--accent-fill); color: var(--on-accent); border-radius: var(--radius); }
+.abb-go { min-height: 44px; padding: 0 1rem; background: var(--accent-fill); color: var(--on-accent); border-radius: var(--radius); }
 /* Browse-by-category row under the search bar (shim catalogue). */
-.abb-browse { display: flex; gap: 0.5rem; padding: 0 1rem 0.75rem; border-bottom: 1px solid var(--border); }
-.abb-browse select { flex: 1; min-width: 0; font-size: 16px; }
+.abb-browse { display: flex; gap: 0.4rem; padding: 0 0 0.75rem; border-bottom: 1px solid var(--border); }
+.abb-browse select { flex: 1; min-width: 0; font-size: 16px; padding-left: 10px; padding-right: 24px; }
 .abb-browse .abb-go { padding: 0.5rem 0.9rem; }
 .abb-more { display: block; width: 100%; text-align: center; }
 .abb-item { padding: 0.6rem 0.75rem; }

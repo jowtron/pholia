@@ -256,7 +256,7 @@ Testing trap: both `updateUI` and this gesture are unobservable in a backgrounde
 
 ## Lamplight: the player, the sleep timer and the colours (2026-12-24, stage A)
 
-The approved design is in the pholia-ios repo, `docs/redesign` (NOTES.md, `png/`, `source/`). Stage A is the player and the colour tokens only; the three-tab dock, the Listen page, Library's sub-rows and the book and episode pages are stage B. Where the older player sections below disagree with this one, this one is right.
+The approved design is in the pholia-ios repo, `docs/redesign` (NOTES.md, `png/`, `source/`). Stage A is the player and the colour tokens; everything around the player is stage B, the next section. Where the older player sections below disagree with this one, this one is right.
 
 - **Two ambers, and never white on the accent.** `--accent` is for text and lines, `--accent-fill` is the background behind `--on-accent` (dark text on the dark theme, white on light). White on the dark theme's amber is 1.7:1. Also `--surface-2/3`, `--text-faint`, `--ok` (downloaded, connected), `--ad` (anything about ads), `--warn`, `--danger`/`--on-danger`. Text was measured at 4.5:1 or better on every tab and player state in both themes. `--bg` is `#0d0f13` / `#f4f0e9`, and the same values are in index.html's `theme-color`, `App.applyTheme` and manifest.json: change all four together (the iOS top blur section).
 - **The stage** (`.fs-stage`, everything above the controls) shows the cover or one list in its place: `App.showFsStage('cover' | 'chapters' | 'transcript' | 'queue')` is the only thing that switches it (`.pane-open` and `data-pane` on `#fs-player`; it also keeps `hidden` on `#fs-chapter-list` in step, which Player's tick reads). `showFsChapters(bool)` is a wrapper. The title, rail, controls and bottom row are laid out outside it and never move.
@@ -268,6 +268,22 @@ The approved design is in the pholia-ios repo, `docs/redesign` (NOTES.md, `png/`
 - **"Dozed off?"** A stop by the timer writes `pholia_sleep_stop:<server>` (`_recordSleepStop`: item, episode, position, chapter start, time) and `_paintDoze` offers −5 min, −15 min and Chapter start, over the cover and above the mini player. It is in localStorage because iOS has often dropped the page by morning: with nothing loaded the bar stands alone and starts the item itself (`_dozeBack`). `setPlaying(true)` clears it. A timer that runs out while already paused records nothing.
 - **Transcript stage** (`_loadFsTranscript`, `_paintFsTranscript`): the episode page's rows, warning and 8 s "you touched it" pause. Scrolled by `scrollTo` on the list, never `scrollIntoView`. Its DOM is dropped when the player closes.
 - **AirPlay keeps its place** in Safari and is disabled (dimmed) while no speaker is in range, instead of appearing and pushing the row about.
+
+## Lamplight, stage B: three tabs, Listen, Library, rows and pages (2026-12-24)
+
+Where the older sections below (home shelves, header, search overlay, book page) disagree with this one, this one is right. `player.js`, `sw.js` and `api.js` were not touched.
+
+- **The dock** (`#dock`) is the mini player and three tabs in one slab: Listen, Library, Search. `App.currentTab` keeps its old internal names: `home` is Listen; `library`, `series`, `authors`, `collections`, `latest` and `playlists` are Library's rows (`LIB_ROWS`, `#lib-rows`); `search`; `add`. `_dockTab(tab)` says which of the three is lit. `_syncChrome()` derives the whole frame from the tab and the nav stack (`#main-screen[data-root]` = listen, library, search, add, page): change the frame there, not at call sites. Downloads and Settings are top right of the tabs, with Add beside them where `checkAbbSupport` allows it.
+- **Listen covers every real library.** `_realLibraries()` leaves out ABS_shim's views: a view's `folders[].libraryId` names another library that is listed too. The page keeps slimmed DATA per library (`_listen`, localStorage `pholia_listen:<server>|<user>|<lib>`, version `LISTEN_V`), not markup. `_paintListen()` draws section by section and leaves a section alone when its HTML didn't change; each library's `/personalized` is asked side by side with a 30 s limit, so a slow one holds nothing up and a failed one keeps its last known part with a line naming it. Bump `LISTEN_V` when the slim shape changes. `_listenHtml` must be reset BEFORE `setContent`, which ends in `paintPlayingEpisode` and so paints Listen.
+- **What leaves Listen at once:** finished things (`isFinished`, or in `_playedHere`), deleted or unfollowed ones (`_listenDrop`). "New today" becomes "Latest episodes" when nothing came out today.
+- **The pick-up card** follows whatever is in the player, else the newest thing on the go, and carries stage A's go-back choices after a sleep stop. While it does, `_dozeOnCard()` keeps the `#doze-bar` away.
+- **Library** remembers the library (`pholia_library`) and each library's row (`pholia_lib_rows`). Books and Shows load 100 at a time as you scroll (`_libFetch`, `_libMore`; it used to stop at 200). Stock ABS sorts on the server and says so with `sortBy`; ABS_shim answers books oldest first whatever is asked, so newest first is read from the last page backwards, and title or author loads everything and sorts here. If the shim learns to sort books it must send `sortBy`.
+- **Rows** (`_episodeRowHtml`, `_bookRowHtml`): the ring (`_ringHtml`, `--p` on the `li`) is the progress and the play button in one, a conic gradient with no SVG or mask. `.compact` rows (Listen, Latest, search) hide the download and archive buttons on phones; they are in the long-press menu (`_openRowMenu`) and on the episode's page.
+- **The ⋯ menu** of a page presses hidden real buttons in `#content [data-page-menu]` (`_openPageMenu`), so their handlers, confirmations and permission checks are the page's own. Delete lives there. `openMenu(anchor, items, title)` is the only menu.
+- **Search is a tab** whose results stay in the DOM while you look at something found, so Back needs no redraw. `_searchReopen` is now only for the pulled-down bar. It asks every library (`_searchLibs`) or the one picked; the podcast directory adds into `_dirLibId`, not the current library. The pulled-down bar searches the library showing, and all of them on Listen.
+- **Book, show and episode pages** set `data-own-title` and fade the header title in once their own has scrolled off. `_paintBookPage`, `_paintShowPlay`, `_paintEpisodePage` and `_paintPick` all run on the player's tick from `paintPlayingEpisode` and must write only what changed.
+- **An exception while launching used to read as "Could not reach server"** (the catch in `tryAutoLogin` takes everything that isn't a 401). It is logged as `launch` now: look in the console before suspecting the network.
+- **Testing:** the theme is Pholia's own setting (`pholia_theme`), so an emulated light colour scheme still renders dark. A stock ABS without `ALLOW_CORS=1` needs the CORS header added by a Playwright route.
 
 ## Podcast fixes and the player's Cover | Chapters switch (2026-12-23)
 
@@ -314,7 +330,7 @@ Testing gestures in a background tab: **fabricate `event.timeStamp`** rather tha
 
 - **Drag right anywhere on the page → back.** Armed whenever `navStack` is non-empty. That threshold used to be 2, so a book opened from Home had an empty-looking header, no back button, and neither the button nor the swipe did anything — the only way out was tapping a bottom tab. `goBack()` pops and redraws the level beneath — see the nav-stack section above; it only falls through to `switchTab` once the stack is empty.
   Commits past 30% of the width or on a flick; the outgoing page slides right, then the previous one is jumped to `-width` and animated in from the left (**not** by clearing the transform, which sends it in from the right). Only armed when the header's back button is showing (or on the Add screen, which `goBack` handles specially), so a tab's own home screen ignores it. It was edge-only at first, which was both hard to hit and, in a browser tab, impossible — iOS claims that edge for its own back gesture.
-- **Drag down while `#content.scrollTop <= 0` → the inline search bar.** `#inline-search` sits in the flex column between the header and `#content`, height 0 until the drag grows it (damped, capped at 56px), so it pushes the list down instead of covering anything; dragging up puts it away. Typing runs `doSearch(q, contentEl)` — results replace the list, and Cancel or clearing restores it via `switchTab`. The header magnifier still opens the full-screen overlay; that path is untouched.
+- **Drag down while `#content.scrollTop <= 0` → the inline search bar.** `#inline-search` sits in the flex column between the header and `#content`, height 0 until the drag grows it (damped, capped at 56px), so it pushes the list down instead of covering anything; dragging up puts it away. Typing runs `doSearch(q, contentEl)` — results replace the list, and Cancel or clearing restores it via `switchTab`. (Since Lamplight stage B the magnifier is the Search tab, the bar is capped at 60px, and Cancel redraws the page it was pulled down over instead of falling back to the tab.)
 
 A drag starting inside a `.h-scroll` shelf is left alone **only while that shelf can still scroll right** (`scrollLeft > 0`); one already at its left end can't use a rightward drag, so the back gesture may have it. Anything not matching either shape releases the touch back to normal scrolling.
 
@@ -432,7 +448,9 @@ Every cover used to be a square crop (`object-fit: cover`) or, in the fullscreen
 
 ## Player behaviour added 2026-09-06
 
-- **Continue Listening tap** (`resumeFromShelf`): the book that is already
+- **Continue Listening tap** (`resumeFromShelf`, gone since Lamplight stage B:
+  a tap on the row opens the page and the ring plays; the rule for the
+  playing book still holds): the book that is already
   playing is left alone, a paused one resumes, anything else starts; either
   way it opens the book's page, not the full-screen player. It used to
   restart the playing book from its last synced position. The book page's
