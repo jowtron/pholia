@@ -1,18 +1,37 @@
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
 :root {
-    --text: #e0e0e0;
-    --text-muted: #9999b3;
-    --bg: #1a1a2e;
-    --accent: #a78bfa;
-    --accent-hover: #c4b5fd;
-    --border: rgba(255, 255, 255, 0.08);
+    /* Lamplight (2026-12-24): a dark room with one warm light. The values are
+       the approved mockup's; every text colour is at least 4.5:1 on --bg,
+       --card-bg and --surface-2. Two ambers, because light needs them:
+       --accent for text and lines, --accent-fill behind --on-accent. Never
+       put white on the accent: on the dark theme it is 1.7:1. */
+    --text: #f2ede3;
+    --text-muted: #aca698;
+    --text-faint: #918c81;
+    --bg: #0d0f13;
+    --content-bg: #0d0f13;
+    --card-bg: #171a20;
+    --surface-2: #22262e;
+    --surface-3: #2c313b;
+    --accent: #f4b860;
+    --accent-hover: #ffcd85;
+    --accent-fill: #f4b860;
+    --on-accent: #1b1306;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.2);
     --shadow: rgba(0, 0, 0, 0.4);
-    --content-bg: #16162a;
-    --card-bg: #22223a;
-    --danger: #ff4757;
+    --ok: #84d3a9;
+    --ad: #ee9276;
+    --warn: #f5a524;
+    --danger: #ff8a80;
+    --on-danger: #2a0606;
+    --glow: 0.34;
     --radius: 8px;
-    --tab-height: 72px;
+    /* The dock's tab row with the gap under it. */
+    --tab-height: 68px;
+    --gutter: 20px;
+    --main-top: 10px;
     --player-height: 62px;
     --safe-bottom: 0px;
     /* Native controls (a select's menu, a checkbox, a slider's track) follow
@@ -21,16 +40,27 @@
 }
 
 [data-theme="light"] {
-    --text: #2a2a3a;
-    --text-muted: #6b6b80;
-    --bg: #e8e6f0;
-    --accent: #7c5cbf;
-    --accent-hover: #6a4aad;
-    --border: rgba(0, 0, 0, 0.1);
-    --shadow: rgba(0, 0, 0, 0.12);
-    --content-bg: #dfdde8;
-    --card-bg: #d4d2de;
-    --danger: #d63031;
+    --text: #1d1b18;
+    --text-muted: #5b564d;
+    --text-faint: #635e54;
+    --bg: #f4f0e9;
+    --content-bg: #f4f0e9;
+    --card-bg: #fdfbf7;
+    --surface-2: #e9e3d8;
+    --surface-3: #ded7ca;
+    --accent: #8a4b00;
+    --accent-hover: #6b3a00;
+    --accent-fill: #9a5500;
+    --on-accent: #ffffff;
+    --border: rgba(50, 36, 10, 0.13);
+    --border-strong: rgba(50, 36, 10, 0.32);
+    --shadow: rgba(50, 36, 10, 0.18);
+    --ok: #1c6a45;
+    --ad: #a23f27;
+    --warn: #8a4b00;
+    --danger: #b3261e;
+    --on-danger: #ffffff;
+    --glow: 0.2;
     color-scheme: light;
 }
 
@@ -68,19 +98,13 @@ html, body { overscroll-behavior: none; }
 }
 .login-container h1 { font-size: 2.5rem; margin-bottom: 0.25rem; color: var(--accent); }
 .subtitle { color: var(--text-muted); margin-bottom: 2rem; }
-#build-version, #sw-build {
-    position: absolute; bottom: 0; left: 0; right: 0;
-    text-align: center; font-size: 0.45rem; color: var(--text-muted); opacity: 0.25;
-    pointer-events: none;
-}
-#sw-build { bottom: 0.6rem; }
 #login-form { display: flex; flex-direction: column; gap: 0.75rem; }
 input[type="url"], input[type="text"], input[type="password"] {
     padding: 0.75rem 1rem; background: var(--card-bg); border: 1px solid var(--border);
     border-radius: var(--radius); color: var(--text); font-size: 16px; outline: none;
 }
 input:focus { border-color: var(--accent); }
-button { cursor: pointer; font-size: 1rem; border: none; color: var(--text); background: none; }
+button { cursor: pointer; font-family: inherit; font-size: 1rem; border: none; color: var(--text); background: none; }
 /* One look for every select (2026-12-23): until then each screen styled its
    own or none at all, and a show's page had white system menus on the dark
    theme. A rule for one place sets only its font size or its width: a
@@ -91,7 +115,7 @@ select {
     color: var(--text); cursor: pointer; max-width: 100%;
     min-height: 2.25rem; padding: 0.3rem 2rem 0.3rem 0.7rem;
     border: 1px solid var(--border); border-radius: var(--radius);
-    background: var(--card-bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='%238f8fa8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5'/%3E%3C/svg%3E") no-repeat right 0.7rem center / 0.7rem auto;
+    background: var(--card-bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='%23918c81' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5'/%3E%3C/svg%3E") no-repeat right 0.7rem center / 0.7rem auto;
     outline: none;
 }
 select:focus-visible { border-color: var(--accent); }
@@ -100,16 +124,16 @@ input[type="checkbox"] { width: 1.15rem; height: 1.15rem; flex-shrink: 0; accent
 /* A quiet action: an outlined pill, where there used to be a bare text link
    (a show's Check for new episodes, a book's Mark as finished, the player's
    Transcript). */
-.podcast-actions .text-btn, .detail-actions .text-btn, .offline-controls .text-btn, .fs-pill {
+.podcast-actions .text-btn, .fs-pill {
     display: inline-flex; align-items: center; justify-content: center;
     min-height: 2.5rem; margin: 0; padding: 0 1rem;
     border: 1px solid var(--border); border-radius: 999px; background: none;
     color: var(--accent); font-size: 0.85rem; font-weight: 500; white-space: nowrap; cursor: pointer;
 }
-.podcast-actions .text-btn:disabled, .detail-actions .text-btn:disabled { opacity: 0.6; cursor: default; }
+.podcast-actions .text-btn:disabled { opacity: 0.6; cursor: default; }
 #login-form button[type="submit"] {
-    padding: 0.75rem; background: var(--accent); border-radius: var(--radius);
-    font-weight: 600; color: #fff; margin-top: 0.5rem;
+    padding: 0.75rem; background: var(--accent-fill); border-radius: var(--radius);
+    font-weight: 600; color: var(--on-accent); margin-top: 0.5rem;
 }
 #login-form button[type="submit"]:hover { background: var(--accent-hover); }
 .error { color: var(--danger); font-size: 0.875rem; min-height: 1.25rem; }
@@ -118,7 +142,7 @@ input[type="checkbox"] { width: 1.15rem; height: 1.15rem; flex-shrink: 0; accent
 
 /* ── Passkey login button + divider ── */
 .passkey-btn {
-    width: 100%; padding: 0.75rem; background: var(--accent); color: #fff;
+    width: 100%; padding: 0.75rem; background: var(--accent-fill); color: var(--on-accent);
     border-radius: var(--radius); font-weight: 600; font-size: 1rem;
     margin-bottom: 0.75rem;
 }
@@ -160,7 +184,7 @@ input[type="checkbox"] { width: 1.15rem; height: 1.15rem; flex-shrink: 0; accent
     vertical-align: middle; opacity: 0.5;
     transition: background 0.2s, opacity 0.2s;
 }
-.server-row .server-dot.online { background: #22c55e; opacity: 1; }
+.server-row .server-dot.online { background: var(--ok); opacity: 1; }
 .server-row .server-dot.offline { background: #6b7280; opacity: 0.6; }
 
 /* ── Save-to-account modal ── */
@@ -174,7 +198,7 @@ input[type="checkbox"] { width: 1.15rem; height: 1.15rem; flex-shrink: 0; accent
     display: flex; gap: 0.5rem; justify-content: flex-end; margin-top: 1rem;
 }
 .modal-actions button:not(.text-btn) {
-    padding: 0.5rem 1rem; background: var(--accent); color: #fff;
+    padding: 0.5rem 1rem; background: var(--accent-fill); color: var(--on-accent);
     border-radius: var(--radius); font-weight: 600;
 }
 
@@ -187,7 +211,7 @@ input[type="checkbox"] { width: 1.15rem; height: 1.15rem; flex-shrink: 0; accent
 .account-status .account-dot {
     width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
 }
-.account-status .account-dot.on { background: #22c55e; }
+.account-status .account-dot.on { background: var(--ok); }
 .account-status .account-dot.off { background: var(--text-muted); }
 .account-actions {
     display: flex; flex-direction: column; gap: 0.25rem; margin-top: 0.25rem;
@@ -211,8 +235,8 @@ input[type="checkbox"] { width: 1.15rem; height: 1.15rem; flex-shrink: 0; accent
     transition: background 0.15s;
 }
 .account-server-row.clickable:hover,
-.account-server-row.clickable:focus-visible { background: var(--surface-2, rgba(255,255,255,0.04)); outline: none; }
-.account-server-row.clickable:active { background: var(--surface-3, rgba(255,255,255,0.08)); }
+.account-server-row.clickable:focus-visible { background: var(--surface-2); outline: none; }
+.account-server-row.clickable:active { background: var(--surface-3); }
 .account-server-row.busy { opacity: 0.6; pointer-events: none; }
 .account-server-row .acct-server-info {
     min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -221,19 +245,55 @@ input[type="checkbox"] { width: 1.15rem; height: 1.15rem; flex-shrink: 0; accent
 .account-server-current {
     display: inline-block; margin-left: 0.4rem; padding: 0.05rem 0.4rem;
     font-size: 0.65rem; font-weight: 600; letter-spacing: 0.02em;
-    color: #22c55e; border: 1px solid #22c55e; border-radius: 999px;
+    color: var(--ok); border: 1px solid var(--ok); border-radius: 999px;
     vertical-align: middle; text-transform: uppercase;
 }
 
-/* ── Header ── */
-header {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 0.75rem 1rem; background: var(--bg);
-    border-bottom: 1px solid var(--border); flex-shrink: 0; z-index: 10;
-    padding-top: calc(0.75rem + env(safe-area-inset-top, 0px));
+/* ── Header ──
+   #main-screen[data-root] (App._syncChrome) is what the screen is: listen,
+   library, search, add, or page (anything pushed on a tab). A root has a
+   34 px title; a page has Back and, once you have scrolled past its own
+   heading, its name in small. It stays in the flow and opaque: iOS 26 blurs
+   content that scrolls under the top edge (see #app). */
+#header {
+    display: flex; align-items: flex-end; gap: 4px; flex-shrink: 0; z-index: 10; background: var(--bg);
+    padding: calc(12px + env(safe-area-inset-top, 0px)) 10px 4px var(--gutter);
 }
-.header-left, .header-right { display: flex; align-items: center; gap: 0.5rem; }
-header h2 { font-size: 1.125rem; font-weight: 600; }
+.header-titles { flex: 1; min-width: 0; }
+#header-eyebrow { font-size: 13px; font-weight: 600; color: var(--text-muted); margin-bottom: 2px; }
+#header-eyebrow:empty { display: none; }
+.header-title-row { position: relative; display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-height: 40px; vertical-align: top; }
+#header-title { font-size: 34px; line-height: 1.15; font-weight: 800; letter-spacing: -0.025em; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.header-right { display: flex; align-items: center; flex-shrink: 0; }
+#header .icon-btn { width: 44px; height: 44px; padding: 0; border-radius: 50%; }
+#library-selector { flex-shrink: 0; color: var(--accent); }
+#library-selector .ic { width: 22px; height: 22px; margin-top: 5px; stroke-width: 2.2; }
+/* The menu is the phone's own, laid clear over the title. 16 px: below
+   that iOS zooms the page in when it opens. */
+#library-select { position: absolute; inset: -4px -6px -2px 0; width: calc(100% + 6px); height: calc(100% + 6px); max-width: none; min-height: 0; padding: 0; opacity: 0; font-size: 16px; cursor: pointer; }
+.header-title-row:focus-within #header-title { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }
+.header-title-row:not(:has(:focus-visible)) #header-title { text-decoration: none; }
+#main-screen:not([data-root="library"]) #library-selector, #main-screen:not([data-root="library"]) #lib-rows { display: none; }
+#main-screen[data-root="page"] #header, #main-screen[data-root="add"] #header { align-items: center; padding: calc(4px + env(safe-area-inset-top, 0px)) 8px 4px; border-bottom: 1px solid transparent; }
+#main-screen[data-root="page"] #header-title, #main-screen[data-root="add"] #header-title { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
+#main-screen[data-root="page"] .header-title-row { min-height: 44px; }
+#main-screen[data-root="page"] #downloads-btn, #main-screen[data-root="page"] #settings-btn { display: none; }
+#main-screen[data-root="page"].own-title #header-title { opacity: 0; transition: opacity 0.18s; }
+#main-screen[data-root="page"].own-title.is-scrolled #header-title { opacity: 1; }
+#main-screen[data-root="page"].is-scrolled #header { border-bottom-color: var(--border); }
+#main-screen[data-root="search"] #header, #main-screen[data-root="search"] #content, #main-screen[data-root="search"] #inline-search { display: none; }
+
+/* Library's rows; an episode page's tabs look the same (.ep-tabs). */
+.subtabs { display: flex; gap: 22px; padding: 2px var(--gutter) 0; border-bottom: 1px solid var(--border); flex-shrink: 0; overflow-x: auto; scrollbar-width: none; background: var(--bg); }
+.subtabs::-webkit-scrollbar { display: none; }
+.subtabs button { position: relative; height: 44px; padding: 0; flex-shrink: 0; font-size: 16px; font-weight: 600; color: var(--text-muted); white-space: nowrap; }
+.subtabs button[hidden] { display: none; }
+.subtabs button small { margin-left: 4px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.subtabs button.on { color: var(--text); }
+.subtabs button.on::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; border-radius: 2px 2px 0 0; background: var(--accent-fill); }
+@media (hover: hover) { .subtabs button:hover { color: var(--text); } }
+html.hide-collections #lib-rows [data-row="collections"] { display: none; }
+
 .icon-btn {
     background: none; border: none; color: var(--text-muted); font-size: 1.25rem;
     padding: 0.25rem 0.5rem; cursor: pointer; border-radius: var(--radius);
@@ -244,49 +304,53 @@ header h2 { font-size: 1.125rem; font-weight: 600; }
 #abb-btn.active { background: var(--card-bg); }
 .hidden { display: none !important; }
 
-/* ── Library selector ── */
-#library-selector {
-    padding: 0.5rem 1rem; background: var(--bg); border-bottom: 1px solid var(--border);
-}
-#library-select { width: 100%; min-height: 2.5rem; }
-
 /* ── Search ── */
+/* The Search tab's root. It covers everything above the dock. */
 #search-overlay {
-    position: absolute; top: 0; left: 0; right: 0; bottom: 0;
-    background: var(--bg); z-index: 50; display: flex; flex-direction: column;
-    padding-top: env(safe-area-inset-top, 0px);
+    flex: 1; min-height: 0; background: var(--bg); display: flex; flex-direction: column;
+    padding-top: calc(8px + env(safe-area-inset-top, 0px));
 }
+#search-overlay .search-bar { border-bottom: none; padding: 8px 4px 8px var(--gutter); }
+.chips { display: flex; gap: 8px; padding: 2px var(--gutter) 10px; overflow-x: auto; scrollbar-width: none; flex-shrink: 0; }
+.chips:empty { display: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chips button { height: 44px; padding: 0 15px; border-radius: 22px; background: var(--card-bg); border: 1px solid var(--border); font-size: 14.5px; font-weight: 600; color: var(--text-muted); white-space: nowrap; flex-shrink: 0; }
+.chips button.on { background: var(--surface-3); color: var(--text); border-color: var(--border-strong); }
 .search-bar {
     display: flex; align-items: center; gap: 0.5rem; padding: 0.75rem 1rem;
     border-bottom: 1px solid var(--border);
 }
 .search-bar input {
-    flex: 1; padding: 0.5rem 0.75rem; background: var(--card-bg);
-    border: 1px solid var(--border); border-radius: var(--radius);
+    flex: 1; height: 46px; padding: 0 14px; background: var(--card-bg);
+    border: 1px solid var(--border); border-radius: 14px;
     color: var(--text); outline: none;
 }
 .search-bar input:focus { border-color: var(--accent); }
 /* Input with an inline × clear button (shown only while there's text). */
 .search-wrap { position: relative; flex: 1; min-width: 0; display: flex; }
-.search-wrap input { flex: 1; min-width: 0; width: 100%; padding-right: 2.2rem; }
+.search-wrap input { flex: 1; min-width: 0; width: 100%; padding-right: 42px; }
 .search-clear {
     position: absolute; right: 0.3rem; top: 50%; transform: translateY(-50%);
-    width: 1.7rem; height: 1.7rem; padding: 0; border: 0; border-radius: 50%;
-    background: transparent; color: var(--text-muted, #888); font-size: 1.3rem; line-height: 1;
+    width: 40px; height: 44px; padding: 0; border: 0; border-radius: 50%;
+    background: transparent; color: var(--text-muted, #888); font-size: 1.5rem; line-height: 1;
     display: none; align-items: center; justify-content: center;
 }
 .search-wrap.has-value .search-clear { display: flex; }
 .search-clear:active { background: var(--border); }
 /* isolation: the same layer-per-row trap as main's (see main below). */
-#search-results { flex: 1; overflow-y: auto; padding: 1rem; isolation: isolate; }
+#search-results { flex: 1; overflow-y: auto; padding: 4px var(--gutter) calc(1rem + var(--tab-height) + var(--safe-bottom)); isolation: isolate; }
+#main-screen.player-active #search-results { padding-bottom: calc(1rem + var(--tab-height) + var(--player-height) + var(--safe-bottom)); }
 
 /* ── Content ── */
 /* Inline search bar: height 0 until pulled down, and its height tracks the
    drag so it grows out from under the header. Content below simply moves
    down with it — no overlay, nothing covered. */
 .inline-search { height: 0; overflow: hidden; flex-shrink: 0; }
+/* The one on the whole-feed page is not pulled down: it is just there. */
+#content .inline-search { height: auto; overflow: visible; }
+#content .inline-search .search-bar { padding: 4px 0 10px; }
 .inline-search.settling { transition: height 0.2s cubic-bezier(0.4, 0, 0.2, 1); }
-.inline-search .search-bar { padding: 0.5rem 1rem; }
+.inline-search .search-bar { padding: 7px 4px 7px var(--gutter); }
 /* Dropped the moment a back-drag starts so the content tracks the finger. */
 main.dragging { transition: none; }
 main.settling { transition: transform 0.22s cubic-bezier(0.4, 0, 0.2, 1); }
@@ -300,7 +364,7 @@ main.settling { transition: transform 0.22s cubic-bezier(0.4, 0, 0.2, 1); }
    LINUX Unplugged (2026-10-22). Isolated, it is 3. Nothing in main has to
    rise above the header or the bars, and overlays are appended to body. */
 main {
-    flex: 1; overflow-y: auto; padding: 1rem;
+    flex: 1; overflow-y: auto; padding: var(--main-top) var(--gutter);
     padding-bottom: calc(1rem + var(--tab-height) + var(--safe-bottom));
     background: var(--content-bg);
     isolation: isolate;
@@ -315,8 +379,54 @@ main {
     color: var(--text);
 }
 .section-title:first-child { margin-top: 0; }
-/* Home's Downloaded row is an empty box when nothing is downloaded. */
-.home-offline:empty + .section-title { margin-top: 0; }
+/* Lamplight's own: small capitals, with a link on the right. */
+.sec { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 24px 0 6px; font-size: 13px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--text-muted); }
+.sec small { font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.sec button { margin: -12px -8px; padding: 12px 8px; font-size: 15px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--accent); white-space: nowrap; }
+.sec-none { font-size: 15px; line-height: 1.45; color: var(--text-muted); }
+.rows, .chapters { list-style: none; }
+.text-btn.rows-more { min-height: 44px; padding-left: 0; font-size: 15px; font-weight: 600; }
+
+/* ── Listen ── */
+.listen > section:empty { display: none; }
+.listen > section:first-of-type .sec { margin-top: 8px; }
+.listen-note { display: flex; align-items: center; gap: 8px; margin: 4px -8px 10px; padding: 4px 4px 4px 14px; border-radius: 16px; background: var(--card-bg); border: 1px solid var(--border); font-size: 14px; line-height: 1.35; color: var(--text-muted); }
+.listen-note span { flex: 1; min-width: 0; padding: 8px 0; }
+.listen-note .text-btn { min-height: 44px; padding: 0 12px; font-weight: 600; white-space: nowrap; }
+.pick { position: relative; overflow: hidden; margin: 6px -8px 0; padding: 16px; border-radius: 24px; background: var(--card-bg); border: 1px solid var(--border-strong); }
+@media (min-width: 768px) { .pick { max-width: 640px; } }
+.pick::before, .hero::before { content: ''; position: absolute; pointer-events: none; background: radial-gradient(closest-side, hsl(36 72% 53% / var(--glow)), transparent); }
+.pick::before { inset: -40% -20% auto -20%; height: 120%; }
+.pick > * { position: relative; }
+.pick-why { display: flex; align-items: center; gap: 6px; margin: -6px 0 8px; min-height: 32px; font-size: 13px; font-weight: 500; color: var(--text-muted); }
+.pick-why .ic { width: 16px; height: 16px; color: var(--accent); }
+.pick-why span { flex: 1; min-width: 0; }
+.pick-why button { width: 44px; height: 44px; margin: -6px -12px -6px 0; font-size: 20px; color: var(--text-muted); }
+.pick-main { display: flex; gap: 16px; align-items: flex-end; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.pick-main img { width: auto; height: auto; max-width: 40%; max-height: 138px; min-width: 60px; border-radius: 7px; background: var(--surface-2); flex-shrink: 0; box-shadow: 0 6px 18px var(--shadow); }
+.pick-text { flex: 1; min-width: 0; }
+.pick-text h2 { font-size: 22px; line-height: 1.14; font-weight: 800; letter-spacing: -0.02em; margin-bottom: 4px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.pick-text p { font-size: 15px; line-height: 1.35; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.pick-text p:empty { display: none; }
+.pick-text p:not(.pick-ch):nth-of-type(1) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pick-text .pick-ch { margin-top: 8px; font-weight: 600; color: var(--text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pick-text .pick-ch:empty { display: none; }
+.bar { height: 4px; border-radius: 2px; background: var(--border-strong); overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; border-radius: 2px; background: var(--accent-fill); }
+.pick .bar { margin: 16px 0 14px; }
+.pick-doze { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13.5px; color: var(--text-muted); }
+.pick-doze span { flex: 1; min-width: 0; line-height: 1.2; }
+.pick-doze button { height: 44px; padding: 0 12px; border-radius: 14px; background: var(--surface-2); font-size: 14px; font-weight: 600; white-space: nowrap; }
+@media (max-width: 359px) { .pick-doze { flex-wrap: wrap; } .pick-doze span { flex: 1 0 100%; } .pick-doze button { flex: 1 1 auto; padding: 0 6px; } }
+.pk-ic .ic { width: 22px; height: 22px; }
+.pk-ic .ic + .ic, .is-on .pk-ic .ic:first-child, .is-playing .pk-ic .ic:first-child { display: none; }
+.is-on .pk-ic .ic + .ic, .is-playing .pk-ic .ic + .ic { display: block; }
+
+/* A list's own line: how it is sorted or what it shows, and its menu. */
+.sortl { display: flex; align-items: center; width: calc(100% + 10px); min-height: 44px; margin-right: -10px; padding: 0 10px 0 0; text-align: left; font-size: 14px; color: var(--text-muted); }
+.sortl span { flex: 1; min-width: 0; }
+.sortl b { font-weight: 600; color: var(--text); }
+.sortl + [data-latest] > .sec:first-child { margin-top: 6px; }
 
 /* ── Horizontal scroll row ── */
 /* isolation: the same layer-per-card trap as main's, for a shelf's cards. */
@@ -337,7 +447,7 @@ main {
 .seq-badge {
     position: absolute; top: 6px; left: 6px; z-index: 2;
     font-size: 0.7rem; font-weight: 700; line-height: 1; padding: 0.35em 0.55em;
-    border-radius: 999px; background: var(--accent); color: #fff;
+    border-radius: 999px; background: var(--accent-fill); color: var(--on-accent);
     box-shadow: 0 1px 3px rgba(0,0,0,0.45); pointer-events: none; letter-spacing: 0.02em;
 }
 .confirm-detail { font-size: 0.85rem; margin-bottom: 0.5rem; }
@@ -349,58 +459,69 @@ main {
    cropped. --ar is set on the box by app.js when the image loads (1 until
    then = a square placeholder); the overlay and badges derive their box
    from the same value so they track the visible cover, not the slot. */
-.cover-box { position: relative; width: 100%; aspect-ratio: 1; --ar: 1; }
+.cover-box { position: relative; width: 100%; aspect-ratio: var(--slot); --ar: 1; --slot: 1; }
+/* A grid of tall covers gets a tall slot (App._coverSeen). */
+.grid.tall .cover-box { --slot: 0.6667; }
 .cover-box img {
     position: absolute; bottom: 0; left: 50%; transform: translateX(-50%);
-    width: min(100%, calc(100% * var(--ar))); height: auto; aspect-ratio: var(--ar);
-    border-radius: var(--radius); background: var(--card-bg); display: block;
+    width: min(100%, calc(100% * var(--ar) / var(--slot))); height: auto; aspect-ratio: var(--ar);
+    border-radius: 6px; background: var(--card-bg); display: block;
 }
+.grid .cover-box img { left: 0; transform: none; }
 .cover-box .play-overlay {
     top: auto; bottom: 0; left: 50%; transform: translateX(-50%);
-    width: min(100%, calc(100% * var(--ar))); aspect-ratio: var(--ar);
-    border-radius: var(--radius);
+    width: min(100%, calc(100% * var(--ar) / var(--slot))); aspect-ratio: var(--ar);
+    border-radius: 6px;
 }
+.grid .cover-box .play-overlay { left: 0; transform: none; }
 .cover-box .seq-badge {
-    left: calc(50% - min(50%, calc(50% * var(--ar))) + 6px);
-    top: calc(100% - min(100%, calc(100% / var(--ar))) + 6px);
+    left: calc(50% - min(50%, calc(50% * var(--ar) / var(--slot))) + 6px);
+    top: calc(100% - min(100%, calc(100% * var(--slot) / var(--ar))) + 6px);
 }
+.grid .cover-box .seq-badge { left: 6px; }
 /* A render persisted by an older build still has a bare img in the card. */
 .h-scroll .card > img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius); }
 .h-scroll .card .card-title {
-    font-size: 0.8rem; font-weight: 600; margin-top: 0.35rem;
+    font-size: 13.5px; font-weight: 600; margin-top: 0.35rem;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .h-scroll .card .card-sub {
-    font-size: 0.7rem; color: var(--text-muted);
+    font-size: 12.5px; color: var(--text-muted);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .h-scroll .card .card-progress {
-    height: 3px; background: var(--border); border-radius: 2px; margin-top: 0.25rem;
+    height: 3px; background: var(--border-strong); border-radius: 2px; margin-top: 6px; overflow: hidden;
 }
 .h-scroll .card .card-progress-fill {
-    height: 100%; background: var(--accent); border-radius: 2px;
+    height: 100%; background: var(--accent-fill); border-radius: 2px;
 }
 
 /* ── Grid ── */
-.grid {
-    display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 1rem;
-}
+.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 14px; }
+.grid-item.is-downloaded .cover-box::before { left: 6px; }
+.lib-more { min-height: 60px; display: flex; justify-content: center; }
+/* No cover on the server: a quiet slab, not a hole. */
+.cover-box:has(> img[style*="hidden"])::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; aspect-ratio: 1; z-index: -1; border-radius: 6px; background: var(--card-bg); border: 1px solid var(--border); }
+.cover-box { z-index: 0; }
+.pick-main img[style*="hidden"], .hero img[style*="hidden"] { display: none; }
+.item-done { display: flex; align-items: center; gap: 3px; margin-top: 3px; font-size: 12px; font-weight: 600; color: var(--ok); }
+.item-done .ic { width: 13px; height: 13px; stroke-width: 2.6; }
 .grid-item { cursor: pointer; border-radius: var(--radius); position: relative; }
 /* Long-press opens our own menu; stop iOS's image callout / text selection. */
 .grid-item, .h-scroll .card { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .confirm-title { font-weight: 600; margin-bottom: 0.5rem; overflow-wrap: anywhere; }
-.danger-btn { padding: 0.45rem 0.9rem; background: #dc2626; color: #fff; border-radius: var(--radius); }
+.danger-btn { padding: 0.45rem 0.9rem; background: var(--danger); color: var(--on-danger); border-radius: var(--radius); }
 .danger-btn:disabled { opacity: 0.7; }
-.detail-delete-btn { color: #f87171; }
+.detail-delete-btn { color: var(--danger); }
 
 /* Downloaded badge — small green dot in the top-left corner of cards */
 .grid-item.is-downloaded .cover-box::before, .h-scroll .card.is-downloaded .cover-box::before {
     content: ''; position: absolute;
     /* top-left of the visible cover, not of the square slot (see .cover-box) */
-    left: calc(50% - min(50%, calc(50% * var(--ar))) + 6px);
-    top: calc(100% - min(100%, calc(100% / var(--ar))) + 6px);
+    left: calc(50% - min(50%, calc(50% * var(--ar) / var(--slot))) + 6px);
+    top: calc(100% - min(100%, calc(100% * var(--slot) / var(--ar))) + 6px);
     width: 10px; height: 10px; border-radius: 50%;
-    background: #22c55e; box-shadow: 0 0 0 2px var(--bg);
+    background: var(--ok); box-shadow: 0 0 0 2px var(--bg);
     z-index: 2; pointer-events: none;
 }
 
@@ -410,21 +531,24 @@ main {
    but below tracklist-play so it never obscures the button text. */
 .tracklist-cache-fill {
     position: absolute; top: 0; left: 0; bottom: 0; width: 0%;
-    background: rgba(34, 197, 94, 0.18);
+    background: color-mix(in srgb, var(--ok) 18%, transparent);
     pointer-events: none; z-index: 1; transition: width 0.3s ease;
 }
 .h-scroll .card { position: relative; }
+/* Shelves run to the screen's edges. */
+.listen .h-scroll { margin: 0 calc(-1 * var(--gutter)); padding: 4px var(--gutter) 6px; scroll-padding: 0 var(--gutter); }
+.card.is-author .cover-box img { border-radius: 50%; object-fit: cover; }
 /* A render persisted by an older build still has a bare img in the item. */
 .grid-item > img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius); }
-.grid-item .item-progress { height: 3px; background: var(--border); }
-.grid-item .item-progress-fill { height: 100%; background: var(--accent); }
-.grid-item .item-info { padding: 0.4rem 0 0; }
+.grid-item .item-progress { height: 3px; margin-top: 6px; border-radius: 2px; background: var(--border-strong); overflow: hidden; }
+.grid-item .item-progress-fill { height: 100%; border-radius: 2px; background: var(--accent-fill); }
+.grid-item .item-info { padding: 7px 0 0; }
 .grid-item .item-title {
-    font-size: 0.8rem; font-weight: 600;
+    font-size: 13.5px; line-height: 1.25; font-weight: 600;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .grid-item .item-subtitle {
-    font-size: 0.7rem; color: var(--text-muted);
+    font-size: 12.5px; color: var(--text-muted);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 
@@ -445,7 +569,7 @@ main {
 }
 
 /* ── List items ── */
-.list-view { display: flex; flex-direction: column; gap: 0.25rem; }
+.list-view { display: flex; flex-direction: column; gap: 0.25rem; margin: 0 -0.75rem; }
 .list-item {
     display: flex; align-items: center; gap: 0.75rem;
     padding: 0.75rem; border-radius: var(--radius); cursor: pointer;
@@ -471,52 +595,75 @@ main {
 .mosaic-4 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
 .mosaic-2 img, .mosaic-4 img { aspect-ratio: 1; }
 
-/* ── Detail view ── */
-.detail-view { display: flex; flex-direction: column; gap: 1rem; }
-.detail-header { display: flex; gap: 1rem; align-items: flex-start; }
-.detail-cover { cursor: zoom-in; }
-.detail-cover {
-    /* Natural aspect ratio inside a square budget (was a square crop):
-       a portrait cover shows whole, bounded by the taller side. */
-    width: auto; height: auto; max-width: 140px; max-height: 140px;
-    border-radius: var(--radius); background: var(--card-bg); flex-shrink: 0;
-}
-.detail-meta h3 { font-size: 1.25rem; margin-bottom: 0.25rem; }
-.detail-meta .author { color: var(--text-muted); margin-bottom: 0.25rem; font-size: 0.9rem; }
-.detail-meta .author-link { color: var(--accent); text-decoration: none; cursor: pointer; }
-@media (hover: hover) { .detail-meta .author-link:hover { color: var(--accent-hover); text-decoration: underline; } }
-.detail-meta .narrator { color: var(--text-muted); font-size: 0.85rem; font-style: italic; }
-.detail-meta .format { color: var(--text-muted); font-size: 0.75rem; letter-spacing: 0.04em; margin-top: 0.15rem; }
-.detail-meta .duration { font-size: 0.8rem; color: var(--text-muted); margin-top: 0.5rem; }
-.detail-meta .description {
-    font-size: 0.85rem; color: var(--text-muted); line-height: 1.4;
-    max-height: 4.2em; overflow: hidden; margin-top: 0.5rem;
-}
-.play-btn-large {
-    display: flex; align-items: center; justify-content: center; gap: 0.5rem;
-    padding: 0.75rem 1.5rem; background: var(--accent); color: #fff;
-    border-radius: var(--radius); font-weight: 600; font-size: 1rem;
-    border: none; cursor: pointer; width: 100%; max-width: 300px;
-}
+/* ── Book, episode and show pages ── */
+.detail-view { display: flex; flex-direction: column; }
+.book-page, .show-page, .episode-page { max-width: 46rem; margin: 0 auto; }
+.hero { position: relative; }
+/* The lamp behind the cover. It must not widen the page's scroller. */
+.hero::before { left: calc(-1 * var(--gutter)); right: calc(-1 * var(--gutter)); top: -10px; height: 380px; }
+.hero > * { position: relative; }
+.detail-cover { display: block; width: auto; height: auto; max-width: 100%; max-height: 230px; min-height: 60px; margin: 0 auto 18px; border-radius: 9px; background: var(--card-bg); box-shadow: 0 14px 36px var(--shadow); cursor: zoom-in; }
+.hero h2 { font-size: 26px; line-height: 1.12; font-weight: 800; letter-spacing: -0.02em; margin-bottom: 6px; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+.hero .hero-sub { margin: -2px 0 6px; font-size: 16px; line-height: 1.3; color: var(--text-muted); }
+.hero .by { font-size: 16px; font-weight: 600; color: var(--accent); }
+.author-link { display: inline-block; padding: 4px 0; color: var(--accent); text-decoration: none; cursor: pointer; }
+@media (hover: hover) { .author-link:hover { color: var(--accent-hover); text-decoration: underline; } }
+.hero .meta { margin-top: 3px; font-size: 14px; line-height: 1.4; color: var(--text-muted); }
+.hero-row { display: flex; gap: 14px; align-items: flex-end; margin-bottom: 14px; }
+.hero-row .detail-cover { width: auto; max-width: 42%; max-height: 112px; margin: 0; flex-shrink: 0; border-radius: 10px; }
+.hero-text { flex: 1; min-width: 0; }
+.show-page .hero-row { align-items: center; }
+.show-page .hero h2 { font-size: 24px; margin-bottom: 2px; }
+.strip { display: flex; gap: 1.5px; height: 8px; margin: 16px 0 6px; }
+.strip i { flex: 1; min-width: 0; border-radius: 1px; background: var(--border-strong); }
+.strip i.d { background: var(--accent-fill); }
+.strip i.c { background: var(--text); transform: scaleY(1.9); }
+.hero > .bar { margin: 14px 0 6px; }
+.stripl { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 14px; font-size: 13px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.play-btn-large { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; min-height: 56px; padding: 0 16px; border-radius: 18px; background: var(--accent-fill); color: var(--on-accent); font-size: 17px; font-weight: 700; }
+.play-btn-large b { font-weight: 700; flex-shrink: 0; }
+.play-btn-large small { min-width: 0; font-size: 15px; font-weight: 600; opacity: 0.9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.play-btn-large small:empty { display: none; }
 @media (hover: hover) { .play-btn-large:hover { background: var(--accent-hover); } }
-/* Mark as finished, then Delete: quiet pills under Play, one above the
-   other so a tap meant for the first can't land on the second. */
-.detail-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 0.75rem; }
-.detail-actions .detail-finish-btn { color: var(--text); }
-.detail-actions .detail-delete-btn { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
-@media (hover: hover) { .detail-actions .detail-finish-btn:hover { color: var(--accent); border-color: var(--accent); } }
+/* Quiet actions: an icon over a word. */
+.acts { display: flex; margin: 8px 0 0; }
+.act { flex: 1 1 0; min-width: 0; min-height: 60px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 0 2px; font-size: 12px; font-weight: 600; line-height: 1.15; text-align: center; color: var(--text-muted); border-radius: 14px; -webkit-tap-highlight-color: transparent; }
+.act .ic { color: var(--text); }
+.act span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.act.is-on, .act.is-on .ic, .act.busy .ic { color: var(--accent); }
+.act:disabled { cursor: default; }
+.act .ep-arch { width: 24px; height: 24px; margin: 0; }
+.act .ep-arch-logo { width: 32px; height: 24px; }
+@media (hover: hover) { .act:hover:not(:disabled) { color: var(--text); } }
+.desc { margin-top: 12px; font-size: 15px; line-height: 1.45; color: var(--text-muted); }
+.desc p { white-space: pre-line; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+.desc.clamp p { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.desc .text-btn { min-height: 40px; padding: 0 12px 0 0; font-size: 15px; font-weight: 600; }
+.desc .text-btn[hidden] { display: none; }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin-top: 12px; padding: 14px 16px; border-radius: 16px; background: var(--card-bg); border: 1px solid var(--border); font-size: 14.5px; line-height: 1.35; }
+.facts dt { color: var(--text-faint); }
+.facts dd { overflow-wrap: anywhere; }
+
+/* Chapters: what is behind is quiet, the one you are in is a card. */
+.chapters .tracklist-item + .tracklist-item { border-top: none; }
+.chapters .tracklist-item { border-radius: 14px; margin: 0 -8px; }
+.chapters .tracklist-play { min-height: 48px; padding: 6px 8px; font-size: 16px; }
+.chapters .tracklist-num { width: 26px; text-align: right; font-size: 13.5px; color: var(--text-faint); }
+.chapters .tracklist-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chapters .tracklist-duration { font-size: 13.5px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.chapters .is-past .tracklist-title { color: var(--text-muted); }
+.chapters .is-active { background: var(--surface-2); }
+.chapters .is-active .tracklist-play { min-height: 62px; }
+.chapters .is-active .tracklist-title { white-space: normal; font-weight: 700; color: var(--accent); }
+.chapters .is-active .tracklist-num { color: var(--accent); }
+.ch-now { display: block; margin-top: 2px; font-size: 13px; font-weight: 500; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.ch-now:empty { display: none; }
 
 /* Offline download controls (book detail) */
-.offline-controls {
-    display: flex; align-items: center; gap: 0.75rem; margin-top: 0.5rem;
-    max-width: 340px; min-height: 1.75rem; flex-wrap: wrap;
-}
-.offline-badge {
-    font-size: 0.8rem; color: var(--accent); font-weight: 600;
-    padding: 0.15rem 0.5rem; border: 1px solid var(--accent); border-radius: 999px;
-}
+.offline-controls { font-size: 14px; text-align: center; }
+.offline-controls:empty { display: none; }
 .offline-status { font-size: 0.85rem; color: var(--text-muted); }
-.offline-status.error { color: #e57373; }
+.offline-status.error { color: var(--danger); }
 
 /* ── Tracklist with progress bars ── */
 .tracklist { list-style: none; }
@@ -541,334 +688,387 @@ main {
 .tracklist-title { flex: 1; }
 .tracklist-duration { color: var(--text-muted); font-size: 0.8rem; }
 .text-muted { color: var(--text-muted); font-size: 0.8rem; }
-.ep-cover { width: 40px; height: 40px; border-radius: 4px; object-fit: cover; flex-shrink: 0; }
+.ep-cover { width: 48px; height: 48px; border-radius: 6px; object-fit: cover; flex-shrink: 0; background: var(--card-bg); }
 
 /* ── Update banner ── */
 .update-banner {
-    position: fixed; bottom: calc(var(--tab-height) + var(--safe-bottom)); left: 0; right: 0;
-    background: var(--accent); color: #fff; padding: 8px 16px;
+    position: fixed; left: 50%; width: min(calc(100vw - 16px), 464px); margin-left: calc(min(calc(100vw - 16px), 464px) / -2);
+    bottom: calc(var(--tab-height) + var(--safe-bottom) + 8px); border-radius: 20px;
+    background: var(--accent-fill); color: var(--on-accent); padding: 6px 8px 6px 16px;
     display: flex; align-items: center; justify-content: space-between;
     z-index: 25; font-size: 0.85rem; font-weight: 500;
 }
 .update-banner.hidden { display: none; }
 .update-banner button {
-    background: rgba(255,255,255,0.2); border: none; color: #fff;
-    padding: 4px 12px; border-radius: 4px; font-size: 0.8rem; font-weight: 600; cursor: pointer;
+    background: color-mix(in srgb, var(--on-accent) 14%, transparent); border: none; color: inherit;
+    min-height: 44px; padding: 0 16px; border-radius: 14px; font-size: 14px; font-weight: 600; cursor: pointer;
 }
+#main-screen.player-active .update-banner { bottom: calc(var(--tab-height) + var(--player-height) + var(--safe-bottom) + 8px); }
 
-/* ── Tab bar ── */
-#tab-bar {
-    position: fixed; bottom: 0; left: 0; right: 0;
-    height: auto;
-    background: var(--bg);
-    border-top: 1px solid var(--border);
-    display: flex; z-index: 20;
-    padding-bottom: 4px;
+/* ── The dock ──
+   One slab for the mini player and the tabs. Opaque on purpose (no
+   backdrop-filter: a blur over a scrolling list is work every frame). */
+#dock {
+    position: fixed; z-index: 20; left: 8px; right: 8px; bottom: calc(8px + var(--safe-bottom)); max-width: 760px; margin: 0 auto;
+    border-radius: 30px; background: var(--card-bg); border: 1px solid var(--border-strong); box-shadow: 0 -10px 30px var(--shadow); overflow: hidden;
 }
-/* In standalone PWA mode, no browser chrome = no need for safe area */
+/* What scrolls behind it fades out first. */
+.dock-fade { position: fixed; z-index: 14; left: 0; right: 0; bottom: 0; height: calc(var(--tab-height) + var(--safe-bottom) + 34px); background: linear-gradient(transparent, var(--bg) 62%); pointer-events: none; }
+#main-screen.player-active .dock-fade { height: calc(var(--tab-height) + var(--player-height) + var(--safe-bottom) + 34px); }
+#tab-bar { display: flex; height: 58px; padding: 0 6px 4px; }
 .tab {
-    flex: 1; display: flex; flex-direction: column; align-items: center;
-    justify-content: center; gap: 2px; background: none; border: none;
-    color: var(--text-muted); font-size: 0.8rem; cursor: pointer; padding: 4px 0;
-    height: var(--tab-height);
+    flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    padding: 0; font-size: 11.5px; font-weight: 600; color: var(--text-muted); -webkit-tap-highlight-color: transparent;
 }
-.tab svg { stroke: var(--text-muted); width: 48px; height: 48px; }
-html.hide-collections .tab[data-tab="collections"] { display: none; }
 .tab.active { color: var(--accent); }
-.tab.active svg { stroke: var(--accent); }
 @media (hover: hover) { .tab:not(.active):hover { color: var(--text); } }
 
-/* ── Mini Player (glassmorphic) ── */
-#player-bar {
-    position: fixed; left: 0; right: 0; z-index: 15;
-    bottom: calc(var(--tab-height) + var(--safe-bottom));
-    height: var(--player-height);
-    background: color-mix(in srgb, var(--bg) 85%, transparent);
-    backdrop-filter: blur(16px) saturate(1.8);
-    -webkit-backdrop-filter: blur(16px) saturate(1.8);
-    border-top: 1px solid var(--border);
-    display: flex; align-items: center; padding: 0 12px; gap: 10px;
-    cursor: pointer;
+/* ── Menus (App.openMenu) ── */
+.menu-scrim { position: fixed; inset: 0; z-index: 10020; }
+.menu {
+    position: fixed; z-index: 10021; min-width: 220px; max-width: min(320px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); overflow-y: auto; isolation: isolate; padding: 6px;
+    background: var(--card-bg); border: 1px solid var(--border-strong); border-radius: 16px; box-shadow: 0 10px 30px var(--shadow);
 }
-.pp-scrubber-bg {
-    display: none; position: absolute; top: 0; left: 0; bottom: 0;
-    width: 0%; background: color-mix(in srgb, var(--accent) 15%, transparent);
-    pointer-events: none; z-index: 0; transition: width 0.15s linear;
+.menu-title { padding: 8px 14px 6px; font-size: 13px; font-weight: 600; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 6px 14px; text-align: left; font-size: 15px; font-weight: 500; color: var(--text); border-radius: 10px; }
+.menu button > span { flex: 1; min-width: 0; }
+.menu button small { display: block; font-size: 13px; color: var(--text-muted); font-weight: 400; }
+.menu button .ic { width: 20px; height: 20px; color: var(--accent); }
+.menu button.danger { color: var(--danger); }
+.menu button:disabled { opacity: 0.6; }
+.menu button:active { background: var(--surface-2); }
+@media (hover: hover) { .menu button:hover { background: var(--surface-2); } }
+
+/* Line icons (24 px grid): strokes follow the text colour, .f parts are
+   solid. */
+.ic { width: 24px; height: 24px; display: block; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ic .f { fill: currentColor; stroke: none; }
+.ic text { fill: currentColor; stroke: none; font-size: 7.6px; font-weight: 700; }
+
+/* ── The progress rail (mini and fullscreen player) ──
+   Three layers: the track, the ads on it, then the amber fill over both, so
+   an ad already behind the playhead disappears under it and what is left to
+   see is what is still to come. The real control is a transparent range
+   input on top; it is wider than the rail by half a knob each side, so the
+   knob's centre and the fill's edge are the same point at both ends. */
+.rail-wrap { position: relative; height: 44px; display: flex; align-items: center; }
+.rail { position: relative; flex: 1; height: 8px; border-radius: 4px; background: var(--border-strong); overflow: hidden; }
+.rail-ads { position: absolute; inset: 0; }
+.rail-ads s { position: absolute; top: 0; bottom: 0; min-width: 3px; background: var(--ad); opacity: 0.9; border-radius: 2px; }
+.rail-fill { position: absolute; inset: 0; background: var(--accent-fill); border-radius: 4px; transform: translateX(-100%); }
+.rail-input {
+    -webkit-appearance: none; appearance: none; position: absolute; top: 0; left: -11px; width: calc(100% + 22px); height: 44px;
+    margin: 0; padding: 0; background: none; border: none; cursor: pointer; touch-action: none;
 }
+.rail-input::-webkit-slider-runnable-track { background: none; height: 22px; }
+.rail-input::-moz-range-track { background: none; }
+.rail-input::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 22px; height: 22px; border-radius: 50%; border: none;
+    background: var(--text); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+.rail-input::-moz-range-thumb { width: 22px; height: 22px; border-radius: 50%; border: none; background: var(--text); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4); }
+.rail-input:focus-visible { outline: 2px solid var(--accent); outline-offset: -8px; border-radius: 12px; }
+
+/* ── Mini player (the dock's upper half) ── */
+#player-bar { position: relative; height: var(--player-height); display: flex; align-items: center; padding: 0 10px 0 14px; gap: 10px; cursor: pointer; }
 .pp-cover {
-    /* Natural aspect ratio, bounded by a 42px square (was a square crop). */
-    width: auto; height: auto; max-width: 42px; max-height: 42px;
-    border-radius: 4px; background: var(--card-bg); flex-shrink: 0; z-index: 1;
+    /* Natural aspect ratio, bounded by a 44px square (was a square crop). */
+    width: auto; height: auto; max-width: 44px; max-height: 44px;
+    border-radius: 4px; background: var(--surface-2); flex-shrink: 0;
 }
-.pp-info { min-width: 0; flex-shrink: 1; z-index: 1; }
+.pp-info { min-width: 0; flex: 1; }
 .pp-track {
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    font-size: 13px; font-weight: 500; line-height: 1.3;
+    font-size: 15px; font-weight: 650; line-height: 1.25;
 }
-.pp-narrator {
-    font-size: 11px; color: var(--text-muted); white-space: nowrap;
-    overflow: hidden; text-overflow: ellipsis; font-style: italic; line-height: 1.2;
-}
-.pp-controls { display: flex; align-items: center; gap: 2px; flex-shrink: 0; z-index: 1; }
+.pp-narrator { display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--text-muted); line-height: 1.25; font-variant-numeric: tabular-nums; }
+.pp-narrator span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pp-narrator .ic { display: none; width: 13px; height: 13px; color: var(--accent); }
+#player-bar.sleep-on .pp-narrator .ic { display: block; }
+.pp-controls { display: flex; align-items: center; flex-shrink: 0; }
 .pp-btn {
-    background: none; border: none; color: var(--text); font-size: 18px;
-    cursor: pointer; padding: 0; line-height: 1; flex-shrink: 0;
-    /* 44 px to hit: these were 26. */
-    min-width: 2.75rem; min-height: 2.75rem;
+    background: none; border: none; color: var(--text); cursor: pointer; padding: 0; flex-shrink: 0;
+    width: 44px; height: 44px; border-radius: 50%;
     display: inline-flex; align-items: center; justify-content: center;
 }
 @media (hover: hover) { .pp-btn:hover { color: var(--accent); } }
-.pp-remaining { font-size: 0.7rem; color: var(--text-muted); white-space: nowrap; }
-.pp-scrubber { flex: 2; display: flex; align-items: center; min-width: 0; z-index: 1; }
-.pp-scrubber input[type=range] { width: 100%; cursor: pointer; accent-color: var(--accent); }
-.pp-time { font-size: 11px; color: var(--text-muted); white-space: nowrap; min-width: 80px; text-align: center; z-index: 1; }
-
-/* Sleep timer (mini) */
-.pp-sleep-btn { position: relative; z-index: 1; }
-.pp-sleep-btn.active { color: var(--accent); }
-.pp-sleep-menu {
-    display: none; position: absolute; bottom: calc(100% + 8px); right: 0;
-    background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
-    padding: 4px; min-width: 150px; box-shadow: 0 4px 12px var(--shadow); z-index: 100;
-}
-.pp-sleep-menu.open { display: flex; flex-direction: column; }
-.pp-sleep-menu button {
-    display: block; width: 100%; padding: 10px 14px; background: none;
-    border: none; color: var(--text); text-align: left; cursor: pointer;
-    font-size: 0.9rem; border-radius: 6px;
-}
-@media (hover: hover) { .pp-sleep-menu button:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); } }
-.pp-sleep-indicator { font-size: 10px; color: var(--accent); white-space: nowrap; display: none; z-index: 1; }
-.pp-sleep-indicator.active { display: block; }
+.pp-play { background: var(--accent-fill); color: var(--on-accent); }
+.pp-play .ic { width: 20px; height: 20px; }
+@media (hover: hover) { .pp-play:hover { background: var(--accent-hover); color: var(--on-accent); } }
+#player-bar.sleep-on .pp-sleep-btn { color: var(--accent); }
+.pp-scrubber { flex: 1.4; min-width: 0; margin: 0 14px; }
+.pp-time { font-size: 13px; color: var(--text-muted); white-space: nowrap; min-width: 92px; text-align: center; font-variant-numeric: tabular-nums; }
+/* A phone has no room for the rail: a thin line along the bottom instead. */
+.pp-line { display: none; position: absolute; left: 16px; right: 16px; bottom: 0; height: 2px; background: var(--border-strong); overflow: hidden; }
 
 /* ── Fullscreen Player ── */
 .fs-player {
-    position: fixed; inset: 0; z-index: 10000; background: var(--bg);
-    display: flex; flex-direction: column; animation: fs-fade-in 0.2s ease;
+    position: fixed; inset: 0; z-index: 10000; background: var(--bg); overflow: hidden;
+    display: flex; justify-content: center; animation: fs-fade-in 0.2s ease;
+    --ease: cubic-bezier(0.3, 0.85, 0.3, 1);
 }
 @keyframes fs-fade-in {
     from { opacity: 0; transform: translateY(20px); }
     to { opacity: 1; transform: translateY(0); }
 }
-.fs-close {
-    position: absolute; top: calc(10px + env(safe-area-inset-top, 0px));
-    right: 8px; background: none; border: none; color: var(--text-muted);
-    font-size: 28px; line-height: 1; cursor: pointer; z-index: 1; padding: 0;
-    width: 44px; height: 44px; display: flex; align-items: center; justify-content: center;
+/* The lamp behind the cover; it goes down with the sleep timer running. */
+.fs-glow {
+    position: absolute; left: 50%; top: -160px; width: min(160vw, 760px); height: 660px; margin-left: calc(min(160vw, 760px) / -2);
+    background: radial-gradient(closest-side, hsl(36 70% 52% / var(--glow)), transparent); pointer-events: none;
+    transition: opacity 0.8s;
 }
-@media (hover: hover) { .fs-close:hover { color: var(--text); } }
-.fs-scroll {
-    flex: 1; overflow-y: auto; display: flex; align-items: flex-start;
-    justify-content: center; padding: 16px 40px 24px;
+.fs-player.sleep-on .fs-glow { opacity: 0.35; }
+/* Text lies straight on the lamp when a list is open: at full strength the
+   spoken transcript line's timestamp fell to 3.8:1. */
+.fs-player.pane-open .fs-glow { opacity: 0.2; }
+[data-theme="dark"] .fs-player.sleep-on { --text: #d8cdb8; --text-muted: #a39c8e; }
+.fs-col { position: relative; width: 100%; max-width: 480px; height: 100%; display: flex; flex-direction: column; color: var(--text); }
+.fs-top {
+    position: relative; z-index: 5; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between;
+    padding: calc(4px + env(safe-area-inset-top, 0px)) 8px 0;
 }
-/* Centred by auto margins, not align-items: a stack taller than the stage
-   (a short window) then starts at the top and scrolls, where centring cut
-   the cover's top off out of reach. */
-.fs-cover-stack {
-    display: flex; flex-direction: column; align-items: center; gap: 14px;
-    max-width: 500px; width: 100%; margin: auto;
+.fs-ib {
+    width: 44px; height: 44px; border: none; background: none; color: var(--text-muted); cursor: pointer; padding: 0;
+    display: flex; align-items: center; justify-content: center; border-radius: 50%;
 }
+@media (hover: hover) { .fs-ib:hover { color: var(--text); } }
+.fs-ctx { text-transform: uppercase; flex: 1; min-width: 0; text-align: center; font-size: 13px; font-weight: 600; letter-spacing: 0.02em; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fs-menu {
+    position: absolute; top: 100%; right: 12px; z-index: 6; min-width: 220px; padding: 6px;
+    background: var(--card-bg); border: 1px solid var(--border-strong); border-radius: 16px; box-shadow: 0 10px 30px var(--shadow);
+}
+.fs-menu button { display: block; width: 100%; min-height: 44px; padding: 0 14px; border: none; background: none; color: var(--text); text-align: left; font-size: 15px; font-weight: 500; border-radius: 10px; cursor: pointer; }
+@media (hover: hover) { .fs-menu button:hover { background: var(--surface-2); } }
+
+/* What is above the controls. --p is how far it has turned from the cover (0)
+   to a list (1): App.showFsStage sets it, a swipe drives it by hand
+   (App._wireFsSwipe). Everything here moves by transform and opacity, and
+   the title, scrubber and controls below the stage never move. */
+.fs-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; --p: 0; }
+.fs-player.pane-open .fs-stage { --p: 1; }
+.fs-cover-area { position: absolute; left: 0; right: 0; top: 0; bottom: 100px; pointer-events: none; }
 .fs-cover-wrap {
-    /* A square budget that the box fills along the art's longer side: the
-       aspect ratio comes from the image's natural size (player.js sets
-       --cover-ar on load), so a tall or wide cover is shown edge to edge
-       instead of letterboxed on a card. The back face (file info) shares
-       the box, which is why the box and not the img takes the ratio. */
-    /* The last term is the height left above the title and controls, so a
-       short window shrinks the cover instead of pushing it off the top. */
-    --fs-cover-budget: min(500px, 80vw, max(180px, calc(100dvh - 440px)));
-    --cover-ar: 1;
-    position: relative;
-    width: min(var(--fs-cover-budget), calc(var(--fs-cover-budget) * var(--cover-ar)));
-    aspect-ratio: var(--cover-ar);
-    perspective: 1200px; cursor: pointer; flex-shrink: 0;
-    -webkit-tap-highlight-color: transparent;
+    /* Sized by App._layoutFsCover to the art's own shape, so a tall or wide
+       cover is shown edge to edge; --cx, --cy and --cs are the move that puts
+       it in the corner at 60 px high. */
+    --cw: 300px; --cover-ar: 1; --cx: 0px; --cy: 0px; --cs: 0.2;
+    position: absolute; left: 50%; top: 50%; width: var(--cw); aspect-ratio: var(--cover-ar);
+    margin-left: calc(var(--cw) / -2); margin-top: calc(var(--cw) / var(--cover-ar) / -2);
+    transform-origin: 0 0; z-index: 3; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent;
+    transform: translate(calc(var(--cx) * var(--p)), calc(var(--cy) * var(--p))) scale(calc(1 + (var(--cs) - 1) * var(--p)));
+    transition: transform 0.42s var(--ease), opacity 0.25s;
 }
-.fs-cover-wrap-inner {
-    position: relative; width: 100%; height: 100%;
-    transform-style: preserve-3d;
-    transition: transform 0.5s cubic-bezier(0.4, 0.0, 0.2, 1);
+.fs-cover { width: 100%; height: 100%; object-fit: contain; display: block; border-radius: 10px; background: var(--card-bg); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45); }
+[data-theme="light"] .fs-cover { box-shadow: 0 14px 36px rgba(50, 36, 10, 0.3); }
+/* A touch more to hit once it is small. */
+.fs-player.pane-open .fs-cover-wrap::after { content: ''; position: absolute; inset: -40px -60px; }
+.fs-cover-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 10px; }
+/* Timer running: the cover goes dark and is one big "5 more minutes". */
+.fs-nite {
+    position: absolute; inset: 0; border-radius: 10px; background: rgba(8, 7, 5, 0.76); color: #f4b860; opacity: 0; transition: opacity 0.6s;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-align: center; padding: 0 18px; pointer-events: none;
 }
-.fs-cover-wrap.is-flipped .fs-cover-wrap-inner { transform: rotateY(180deg); }
-.fs-cover-face {
-    position: absolute; inset: 0; width: 100%; height: 100%;
-    -webkit-backface-visibility: hidden; backface-visibility: hidden;
-    border-radius: 14px;
+.fs-nite .ic { width: 30px; height: 30px; }
+.fs-nite b { font-size: 44px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.fs-nite span { font-size: 14px; font-weight: 600; color: #f2ede3; }
+.fs-player.sleep-on:not(.pane-open) .fs-nite { opacity: 1; }
+
+/* Tapping the cover: what this is, and the file, as a card in its place. */
+.fs-details {
+    position: absolute; left: 20px; right: 20px; top: 8px; bottom: 8px; z-index: 4; padding: 18px; overflow-y: auto; isolation: isolate;
+    background: var(--card-bg); border: 1px solid var(--border); border-radius: 18px;
+    font-size: 15px; line-height: 1.45; color: var(--text-muted); cursor: pointer;
+    opacity: 0; transform: scale(0.96); visibility: hidden; transition: opacity 0.25s, transform 0.3s var(--ease), visibility 0.3s;
 }
-.fs-cover {
-    object-fit: contain;
-    box-shadow: 0 8px 32px var(--shadow);
-    background: var(--card-bg);
-}
-.fs-cover-back {
-    transform: rotateY(180deg);
-    background: var(--card-bg); border: 1px solid var(--border);
-    padding: 22px 24px; overflow-y: auto;
-    display: flex; flex-direction: column; gap: 12px;
-    box-shadow: 0 8px 32px var(--shadow);
-}
-.fs-info-title {
-    font-size: 0.85rem; font-weight: 700; color: var(--accent);
-    text-transform: uppercase; letter-spacing: 0.06em;
-}
-.fs-info-list {
-    margin: 0; display: grid;
-    grid-template-columns: max-content 1fr; column-gap: 14px; row-gap: 8px;
-    font-size: 0.85rem; flex: 1;
-}
-.fs-info-list dt { color: var(--text-muted); font-weight: 500; }
-.fs-info-list dd { margin: 0; color: var(--text); word-break: break-word; }
-.fs-info-hint {
-    font-size: 0.7rem; color: var(--text-muted); text-align: center;
-    font-style: italic; margin-top: auto;
-}
-.fs-description-wrap { width: 100%; max-width: 500px; }
-.fs-description {
-    font-size: 0.85rem; color: var(--text-muted); line-height: 1.45;
-    white-space: pre-wrap; overflow: hidden; position: relative;
-}
-.fs-description.is-collapsed {
-    max-height: 4.5em;
-    -webkit-mask-image: linear-gradient(to bottom, #000 60%, transparent);
-    mask-image: linear-gradient(to bottom, #000 60%, transparent);
-}
+.fs-player.details-open .fs-details { opacity: 1; transform: none; visibility: visible; pointer-events: auto; }
+.fs-player.details-open .fs-cover-wrap { opacity: 0; pointer-events: none; }
+.fs-details h4 { margin: 0 0 8px; color: var(--text); font-size: 13px; letter-spacing: 0.07em; text-transform: uppercase; }
+.fs-info-list { margin: 0 0 16px; display: grid; grid-template-columns: max-content 1fr; gap: 5px 14px; font-size: 14.5px; }
+.fs-info-list dt { color: var(--text-faint); }
+.fs-info-list dd { margin: 0; color: var(--text); word-break: break-word; font-variant-numeric: tabular-nums; }
+.fs-info-list .is-ad { color: var(--ad); }
+.fs-details .fs-marks { justify-content: flex-start; margin: 0 0 14px; }
+.fs-description { font-size: 15px; line-height: 1.45; white-space: pre-wrap; margin-bottom: 16px; }
+.fs-description:empty { display: none; }
 /* An episode's notes as HTML (paragraphs, lists, links, timestamps). */
 .fs-description.is-rich { white-space: normal; overflow-wrap: anywhere; }
 .fs-description.is-rich p, .fs-description.is-rich ul, .fs-description.is-rich ol, .fs-description.is-rich blockquote { margin: 0 0 0.6em; }
 .fs-description.is-rich ul, .fs-description.is-rich ol { padding-left: 1.2rem; }
 .fs-description.is-rich a { color: var(--accent); }
-.fs-description-toggle {
-    background: none; border: none; color: var(--accent); cursor: pointer;
-    font-size: 0.8rem; padding: 4px 0; margin-top: 2px;
+.fs-details-link { min-height: 44px; padding: 0; border: none; background: none; color: var(--accent); font-size: 15px; font-weight: 600; cursor: pointer; }
+
+/* Title, author, chapter: gives way to the lists. */
+.fs-info {
+    position: absolute; left: 20px; right: 20px; bottom: 0; height: 96px; z-index: 2;
+    opacity: calc(1 - var(--p) * 1.6); transition: opacity 0.2s;
 }
-.fs-bottom {
-    position: relative; flex-shrink: 0; display: flex; flex-direction: column;
-    align-items: center; padding: 8px 24px 28px;
-    padding-bottom: calc(28px + var(--safe-bottom));
-    background: var(--bg);
+.fs-player.pane-open .fs-info { pointer-events: none; visibility: hidden; transition: opacity 0.2s, visibility 0.2s; }
+.fs-title { font-size: 21px; font-weight: 800; letter-spacing: -0.015em; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fs-author { font-size: 15px; font-weight: 600; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-muted); }
+.fs-author .author-link { color: var(--accent); text-decoration: none; cursor: pointer; padding: 8px 0; }
+@media (hover: hover) { .fs-author .author-link:hover { color: var(--accent-hover); text-decoration: underline; } }
+.fs-chapter { display: flex; align-items: center; gap: 4px; width: 100%; height: 44px; margin-top: -1px; padding: 0; border: none; background: none; color: var(--text-muted); font-size: 15px; text-align: left; cursor: pointer; }
+.fs-chapter > span:first-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fs-chapter .ic { width: 16px; height: 16px; }
+.fs-player.no-chapters .fs-chapter { cursor: default; }
+.fs-player.no-chapters .fs-chapter > .ic { display: none; }
+.fs-ads { margin-left: auto; padding-left: 10px; display: flex; gap: 4px; align-items: center; flex-shrink: 0; color: var(--ad); font-size: 13px; font-weight: 600; }
+.fs-ads[hidden] { display: none; }
+
+/* Beside the small cover. */
+.fs-head {
+    position: absolute; left: var(--head-x, 94px); right: 16px; top: 2px; height: 60px; z-index: 2; pointer-events: none;
+    display: grid; grid-template-columns: 1fr auto; align-content: center; column-gap: 10px;
+    opacity: calc(var(--p) * 2 - 1); transition: opacity 0.25s;
 }
-/* No rule across the screen: what is above (the notes under the cover, the
-   chapter list) fades out into the title instead of being cut by a line. */
-.fs-stage::after {
-    content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 28px; z-index: 4;
-    background: linear-gradient(to bottom, transparent, var(--bg)); pointer-events: none;
+.fs-head b, .fs-head > span { grid-column: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fs-head b { font-size: 17px; font-weight: 700; }
+.fs-head > span { font-size: 14px; color: var(--text-muted); }
+.fs-now { grid-column: 2; grid-row: 1 / 3; align-self: center; min-height: 44px; padding: 0 14px; border: none; border-radius: 999px; background: var(--surface-2); color: var(--accent); font-size: 14px; font-weight: 600; cursor: pointer; display: none; }
+.fs-player.pane-open[data-pane="transcript"].has-cues .fs-now { display: block; pointer-events: auto; }
+
+/* The lists. A tap fades one up into place; a swipe drags it in from the
+   right (.by-swipe), and it then leaves the way it came. */
+.fs-panel {
+    position: absolute; left: 0; right: 0; top: 70px; bottom: 0; z-index: 2;
+    opacity: 0; transform: translateY(24px); visibility: hidden;
+    transition: transform 0.38s var(--ease), opacity 0.25s, visibility 0.3s;
 }
-/* Three weights, top to bottom: the title, who it's by (a link, so the
-   accent), then where you are in it, quieter. */
-.fs-title {
-    font-size: 1.25rem; font-weight: 700; line-height: 1.25; text-align: center; margin-bottom: 4px;
-    max-width: 30rem; overflow-wrap: anywhere;
+.fs-player.by-swipe .fs-panel { opacity: 1; transform: translateX(calc((1 - var(--p)) * 100%)); }
+.fs-player.pane-open .fs-panel { opacity: 1; transform: none; visibility: visible; }
+/* Under the finger: no easing, and visible while still closed. */
+.fs-player.dragging .fs-panel { transform: translateX(calc((1 - var(--p)) * 100%)); visibility: visible; }
+.fs-player.dragging .fs-panel, .fs-player.dragging .fs-cover-wrap, .fs-player.dragging .fs-info, .fs-player.dragging .fs-head { transition: none; }
+.fs-player.dragging .fs-info { visibility: visible; }
+.fs-pane { position: absolute; inset: 0; display: none; }
+.fs-player[data-pane="chapters"] .fs-pane[data-pane="chapters"],
+.fs-player[data-pane="transcript"] .fs-pane[data-pane="transcript"],
+.fs-player[data-pane="queue"] .fs-pane[data-pane="queue"] { display: block; }
+/* isolation: the layer-per-row trap (see main). */
+.fs-chapter-list, .fs-transcript, .fs-queue {
+    height: 100%; overflow-y: auto; isolation: isolate; padding: 12px 10px 28px; scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 26px), transparent);
+    mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 26px), transparent);
 }
-.fs-author { font-size: 0.9rem; text-align: center; margin-bottom: 2px; }
-.fs-author .author-link { color: var(--accent); text-decoration: none; cursor: pointer; }
-.fs-author .author-link:active, .fs-author .author-link:hover { color: var(--accent-hover); text-decoration: underline; }
-.fs-narrator { color: var(--text-muted); font-size: 0.85rem; font-style: italic; margin-bottom: 2px; }
-.fs-narrator:empty { display: none; }
-.fs-chapter { color: var(--text); opacity: 0.85; font-size: 0.8rem; font-weight: 500; text-align: center; margin: 2px 0 4px; }
-.fs-chapter:empty { display: none; }
-.fs-progress-summary { font-size: 0.72rem; color: var(--text-muted); margin: 4px 0 8px; font-variant-numeric: tabular-nums; }
-.fs-scrubber { width: 100%; max-width: 400px; margin-bottom: 2px; }
-.fs-scrubber input[type=range] { width: 100%; cursor: pointer; accent-color: var(--accent); }
-.fs-time-row {
-    display: flex; justify-content: space-between; width: 100%;
-    max-width: 400px; margin-top: -4px; margin-bottom: 8px;
-}
-.fs-time-elapsed, .fs-time-remaining { color: var(--text-muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
-.fs-controls { display: flex; align-items: center; gap: 14px; margin-bottom: 4px; }
-.fs-btn {
-    background: none; border: none; color: var(--text); cursor: pointer;
-    padding: 8px; display: flex; align-items: center; justify-content: center;
-    min-width: 44px; min-height: 44px;
-}
-.fs-btn-play {
-    width: 60px; height: 60px; border-radius: 50%;
-    background: var(--accent); color: #fff;
-}
+.fs-chapter-list::-webkit-scrollbar, .fs-transcript::-webkit-scrollbar, .fs-queue::-webkit-scrollbar { display: none; }
+.fs-chapter-list .tracklist-item { border: none; border-radius: 16px; }
+.fs-chapter-list .tracklist-play { min-height: 48px; padding: 6px 10px; font-size: 16px; }
+.fs-chapter-list .tracklist-num { width: 26px; text-align: right; font-size: 13.5px; color: var(--text-faint); }
+.fs-chapter-list .tracklist-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fs-chapter-list .tracklist-duration { font-size: 13.5px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.fs-chapter-list .is-past .tracklist-title, .fs-chapter-list .is-ad .tracklist-title { color: var(--text-muted); }
+.fs-chapter-list .tracklist-item:not(.is-active) .tracklist-progress { display: none; }
+.fs-chapter-list .is-active { background: var(--surface-2); margin: 2px 0; }
+.fs-chapter-list .is-active .tracklist-play { min-height: 62px; }
+.fs-chapter-list .is-active .tracklist-title { color: var(--accent); font-weight: 700; white-space: normal; }
+.fs-chapter-list .is-active .tracklist-num { color: var(--accent); }
+.fs-chapter-list .is-active .tracklist-num .ic { width: 20px; height: 20px; margin-left: auto; }
+.fs-chapter-list .is-active .tracklist-duration { display: none; }
+.fs-chapter-list .fs-ch-eq { flex-shrink: 0; }
+.fs-player.is-paused .ep-eq i { animation-play-state: paused; }
+.fs-ch-now { display: none; color: var(--text-muted); font-weight: 500; font-size: 13px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.fs-chapter-list .is-active .fs-ch-now { display: block; }
+.fs-ch-tag { font-size: 12px; font-weight: 700; color: var(--ad); margin-left: 8px; flex-shrink: 0; }
+/* Kept on this phone: a green edge, quieter than the pages' green wash. */
+.fs-chapter-list .tracklist-cache-fill { width: 3px !important; opacity: 0; background: var(--ok); top: 12px; bottom: 12px; border-radius: 2px; transition: none; }
+.fs-chapter-list .is-cached .tracklist-cache-fill { opacity: 0.8; }
+.fs-transcript .tr-cue { padding: 7px 10px; cursor: pointer; color: var(--text-muted); }
+.fs-transcript .tr-cue p { font-size: 16px; line-height: 1.4; }
+.fs-transcript .tr-cue.is-now { color: var(--text); }
+.fs-transcript .tr-cue.is-now .tr-time { color: var(--text-muted); }
+.fs-transcript .tr-time { color: var(--text-faint); min-height: 24px; font-size: 13px; }
+.fs-transcript > .text-muted, .fs-queue .text-muted { padding-left: 10px; padding-right: 10px; }
+.fs-q-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 8px 10px; border: none; border-radius: 16px; background: none; color: var(--text); text-align: left; cursor: pointer; }
+.fs-q-row span { min-width: 0; flex: 1; }
+.fs-q-row b { display: block; font-size: 16px; font-weight: 600; line-height: 1.22; }
+.fs-q-row small { display: block; font-size: 13.5px; color: var(--text-muted); margin-top: 2px; }
+.fs-q-row img { width: 44px; height: 44px; border-radius: 6px; object-fit: cover; background: var(--surface-2); }
+@media (hover: hover) { .fs-q-row:hover { background: var(--surface-2); } }
+
+.fs-bottom { position: relative; z-index: 3; flex-shrink: 0; padding: 0 20px calc(16px + var(--safe-bottom)); }
+.fs-scrubber { margin: -4px 0 -10px; }
+.fs-time-row { display: flex; justify-content: space-between; font-size: 13px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.fs-time-row > span { min-width: 56px; }
+.fs-time-row > span:last-child { text-align: right; }
+.fs-time-row b { color: var(--text); font-weight: 600; }
+.fs-controls { display: flex; align-items: center; justify-content: space-between; margin: 14px -10px 8px; height: 84px; }
+.fs-btn { width: 60px; height: 60px; border: none; border-radius: 50%; background: none; color: var(--text); cursor: pointer; padding: 0; display: flex; align-items: center; justify-content: center; }
+.fs-btn .ic { width: 28px; height: 28px; }
+.fs-btn.skip-btn .ic { width: 38px; height: 38px; stroke-width: 1.5; }
+.fs-btn.fs-btn-play { width: 84px; height: 84px; background: var(--accent-fill); color: var(--on-accent); }
+.fs-btn-play .ic { width: 36px; height: 36px; }
+/* No chapters: the buttons keep their places and say they do nothing. */
+.fs-player.no-chapters .fs-btn-ch, .fs-player.no-chapters #fs-view-chapters { opacity: 0.35; pointer-events: none; }
 @media (hover: hover) {
     .fs-btn:hover { color: var(--accent); }
-    .fs-btn-play:hover { background: var(--accent-hover); color: #fff; }
+    .fs-btn.fs-btn-play:hover { background: var(--accent-hover); color: var(--on-accent); }
 }
-.skip-btn svg { width: 36px; height: 36px; }
+.fs-ext { display: flex; margin: 0 -12px; transition: opacity 0.2s, transform 0.3s var(--ease); }
+.fs-ext button {
+    flex: 1; min-width: 0; height: 58px; padding: 0; border: none; background: none; color: var(--text-muted); cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    font-size: 11.5px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.fs-ext button[hidden] { display: none; }
+@media (max-width: 360px) { .fs-ext button { font-size: 10px; } }
+.fs-ext button:disabled { opacity: 0.4; cursor: default; }
+.fs-ext .ic { width: 23px; height: 23px; color: var(--text); }
+.fs-spd { font-size: 17px; font-weight: 700; color: var(--text); height: 23px; line-height: 23px; }
+.fs-ext button[aria-pressed="true"], .fs-ext button[aria-pressed="true"] .ic, .fs-player.sleep-on #fs-sleep, .fs-player.sleep-on #fs-sleep .ic { color: var(--accent); }
+/* There is deliberately no "on a speaker" colour: see setupAirPlay. Hover
+   only where there is a real pointer: iOS keeps :hover on the last thing
+   tapped, which read exactly like a route state. */
+@media (hover: hover) { .fs-ext button:not(:disabled):hover { color: var(--text); } }
+body.tray-open .fs-ext { opacity: 0; pointer-events: none; transform: translateY(10px); }
 
-/* FS sleep */
-.fs-sleep-wrap { position: relative; display: flex; align-items: center; gap: 4px; }
-.fs-sleep-btn {
-    background: none; border: none; color: var(--text-muted); cursor: pointer;
-    padding: 8px; display: flex; align-items: center;
-}
-@media (hover: hover) { .fs-sleep-btn:hover { color: var(--accent); } }
-.fs-sleep-btn.active { color: var(--accent); }
-.fs-sleep-indicator { font-size: 0.7rem; color: var(--accent); white-space: nowrap; }
-.fs-sleep-indicator:empty { display: none; }
-.fs-sleep-menu {
-    display: none; position: absolute; bottom: calc(100% + 4px);
-    left: 50%; transform: translateX(-50%); background: var(--card-bg);
-    border: 1px solid var(--border); border-radius: 8px; padding: 4px;
-    min-width: 170px; box-shadow: 0 4px 12px var(--shadow); z-index: 10;
-}
-.fs-sleep-menu.open { display: flex; flex-direction: column; }
-.fs-sleep-menu button {
-    display: block; width: 100%; padding: 10px 14px; background: none;
-    border: none; color: var(--text); text-align: left; cursor: pointer;
-    font-size: 0.9rem; border-radius: 6px;
-}
-.pp-sleep-menu button[hidden], .fs-sleep-menu button[hidden] { display: none; }
-@media (hover: hover) { .fs-sleep-menu button:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); } }
-
-/* Under the controls: sleep and AirPlay, then Transcript (an episode that
-   has one) on its own row. */
-.fs-extras { display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.fs-extras-mid { display: flex; align-items: center; justify-content: center; gap: 16px; }
-.fs-airplay-btn {
-    background: none; border: none; color: var(--text-muted); cursor: pointer;
-    padding: 8px; display: flex; align-items: center;
-}
-.fs-airplay-btn[hidden] { display: none; }
-/* Hover only where there is a real pointer: iOS keeps :hover on the last
-   thing tapped, which painted this button purple after every tap and grey
-   again as soon as Play was pressed, and read exactly like a route state.
-   There is deliberately no "on a speaker" colour: see setupAirPlay. */
-@media (hover: hover) { .fs-airplay-btn:hover { color: var(--accent); } }
-
-/* Cover | Chapters. The row holds the notch's inset, so what is below it
-   needs none, and it lines up with the close button. */
-.fs-views {
-    flex-shrink: 0; display: flex; justify-content: center; gap: 4px;
-    padding: calc(10px + env(safe-area-inset-top, 0px)) 56px 0;
-}
-.fs-views button {
-    min-height: 44px; padding: 0 18px; border: none; background: none; cursor: pointer;
-    color: var(--text-muted); font-size: 0.9rem; font-weight: 600; border-radius: 999px;
-    -webkit-tap-highlight-color: transparent;
-}
-.fs-views button[aria-pressed="true"] { color: var(--text); background: var(--card-bg); }
-.fs-player.no-chapters .fs-views { visibility: hidden; }
-/* What the two share. Clipped, so the chapter list can wait off to the right;
-   the title, scrubber and controls below never move. */
-.fs-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
-.fs-chapters-panel {
-    position: absolute; inset: 0; z-index: 3; background: var(--bg);
-    display: flex; flex-direction: column;
-    transform: translateX(100%); visibility: hidden;
-    transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1), visibility 0.28s;
-}
-.fs-player.chapters-open .fs-chapters-panel { transform: none; visibility: visible; }
-/* Mid-drag the panel follows the finger via an inline transform, so the
-   transition has to be off and it must be visible while still closed. */
-.fs-chapters-panel.dragging { transition: none; visibility: visible; }
 /* Dragging the whole player away to the right (the way back to what opened
    it). `dismissing` kills the open animation so the transform isn't fighting
    it; `settling` animates the last stretch either way. */
 .fs-player.dismissing { animation: none; }
 .fs-player.settling { transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1); }
-.fs-chapters-panel .fs-chapter-list {
-    /* min-height:0 or the list refuses to shrink below its content. */
-    flex: 1; min-height: 0; overflow-y: auto; width: 100%; max-width: 640px;
-    margin: 0 auto; padding: 8px 12px 24px;
-    isolation: isolate;
+
+/* ── Trays: the sleep and speed choices ── */
+#tray-scrim { position: fixed; inset: 0; z-index: 10003; background: rgba(0, 0, 0, 0.25); }
+body.fs-open #tray-scrim { background: none; }
+.tray {
+    position: fixed; z-index: 10004; left: 50%; width: min(calc(100vw - 16px), 464px); margin-left: calc(min(calc(100vw - 16px), 464px) / -2);
+    bottom: calc(var(--tab-height) + var(--player-height) + var(--safe-bottom) + 8px); padding: 8px 10px;
+    background: var(--card-bg); border: 1px solid var(--border-strong); border-radius: 26px; box-shadow: 0 -10px 30px var(--shadow);
+    opacity: 0; transform: translateY(30px); visibility: hidden; transition: opacity 0.22s, transform 0.34s cubic-bezier(0.3, 0.85, 0.3, 1), visibility 0.3s;
 }
+.tray.open { opacity: 1; transform: none; visibility: visible; }
+body.fs-open .tray { bottom: 8px; }
+.tray-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.tray-ends { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 1fr; margin-top: 6px; }
+.tray button {
+    height: 48px; min-width: 0; padding: 0 4px; border: none; border-radius: 14px; background: var(--surface-2); color: var(--text); cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+    font-size: 17px; font-weight: 700; line-height: 1.15; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.tray button[hidden] { display: none; }
+.tray button i { font-style: normal; font-size: 12px; font-weight: 600; color: var(--text-muted); margin-left: 3px; }
+.tray button small { font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.tray .tray-off { font-size: 15px; color: var(--text-muted); }
+.tray .tray-ends button { font-size: 14.5px; }
+.tray button.sel { background: var(--accent-fill); color: var(--on-accent); }
+.tray button.sel small, .tray button.sel i { color: inherit; }
+.tray .tray-more { width: 100%; margin-bottom: 6px; font-size: 15px; color: var(--accent); }
+body.fs-open .tray .tray-more { display: none; }
+
+/* ── After a sleep-timer stop (App._paintDoze) ── */
+.doze { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 8px 8px 8px 14px; background: var(--card-bg); border: 1px solid var(--border-strong); border-radius: 20px; box-shadow: 0 8px 26px var(--shadow); font-size: 13.5px; color: var(--text-muted); }
+.doze .doze-t { flex: 1 0 100%; min-width: 0; display: flex; align-items: center; gap: 6px; }
+.doze .doze-t span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doze .doze-t .ic { width: 16px; height: 16px; color: var(--accent); }
+.doze button { flex: 1; height: 44px; padding: 0 8px; border: none; border-radius: 14px; background: var(--surface-2); color: var(--text); font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.doze .doze-x { flex: none; width: 44px; margin: -8px -4px -8px 0; background: none; color: var(--text-muted); font-size: 20px; }
+#doze-bar { position: fixed; z-index: 16; left: 50%; width: min(calc(100vw - 16px), 464px); margin-left: calc(min(calc(100vw - 16px), 464px) / -2); bottom: calc(var(--tab-height) + var(--safe-bottom) + 8px); }
+#main-screen.player-active #doze-bar { bottom: calc(var(--tab-height) + var(--player-height) + var(--safe-bottom) + 8px); }
+.fs-doze { position: absolute; left: 20px; right: 20px; bottom: 6px; z-index: 5; pointer-events: auto; }
+.fs-player.pane-open .fs-doze, .fs-player.details-open .fs-doze, .fs-player.dragging .fs-doze { display: none; }
+
 @media (prefers-reduced-motion: reduce) {
-    .fs-chapters-panel { transition: none; }
+    .fs-player, .fs-player.settling, .fs-cover-wrap, .fs-details, .fs-info, .fs-head, .fs-panel, .fs-ext, .fs-glow, .fs-nite, .tray { animation: none !important; transition: none !important; }
 }
 
 .text-btn {
@@ -877,7 +1077,7 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
 }
 .danger-btn {
     padding: 0.75rem; background: var(--danger); border-radius: var(--radius);
-    font-weight: 600; color: #fff; border: none; cursor: pointer; width: 100%;
+    font-weight: 600; color: var(--on-danger); border: none; cursor: pointer; width: 100%;
 }
 
 /* ── Settings Modal ── */
@@ -919,7 +1119,7 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
 .downloads-info { min-width: 0; flex: 1; }
 .downloads-title { font-size: 0.85rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .downloads-sub { font-size: 0.7rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.downloads-remove { color: #e57373; font-size: 0.8rem; }
+.downloads-remove { color: var(--danger); font-size: 0.8rem; }
 
 /* ── Loading ── */
 .loading {
@@ -928,66 +1128,46 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
 }
 .loading::after {
     content: ""; width: 20px; height: 20px;
-    border: 2px solid rgba(255,255,255,0.1); border-top-color: var(--accent);
+    border: 2px solid var(--border-strong); border-top-color: var(--accent);
     border-radius: 50%; animation: spin 0.6s linear infinite; margin-left: 0.5rem;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
-.empty-state {
-    display: flex; align-items: center; justify-content: center;
-    padding: 3rem; color: var(--text-muted); font-style: italic;
-}
+.loading.small { padding: 18px 0; justify-content: flex-start; font-size: 14px; }
+.empty-state { display: flex; align-items: center; justify-content: center; padding: 3rem 1rem; text-align: center; font-size: 15px; line-height: 1.45; color: var(--text-muted); }
+.empty-state.stacked { flex-direction: column; gap: 6px; max-width: 24rem; margin: 0 auto; }
+.empty-state.stacked b { font-size: 19px; font-weight: 700; color: var(--text); }
+.empty-state.stacked .play-btn-large { margin-top: 14px; max-width: 220px; }
+.empty-state.stacked .text-btn { min-height: 44px; font-size: 15px; font-weight: 600; }
 
 /* ── MOBILE ── */
+@media (max-width: 340px) {
+    :root { --gutter: 16px; }
+    .subtabs { gap: 16px; }
+    .subtabs button { font-size: 15px; }
+}
 @media (max-width: 600px) {
-    .pp-scrubber { display: none; }
-    .pp-time { display: none; }
-    .pp-info { flex: 1; }
-    .pp-scrubber-bg { display: block; }
-    .pp-sleep-btn { }
-    .pp-sleep-indicator { }
+    .pp-scrubber, .pp-time { display: none; }
+    .pp-line { display: block; }
 
-    .grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 0.75rem; }
     /* ~2.6 cards per viewport so the third is visibly cut off (130px cards
        used to fit exactly three on a 390px phone — looked like a grid). */
-    .h-scroll .card { width: calc((100% - 1.5rem) / 2.6); }
-
-    .detail-header { flex-direction: column; align-items: center; text-align: center; }
-    .detail-cover { max-width: 180px; max-height: 180px; }
-    /* A flex row ignores text-align: centre Follow and the bell like the rest. */
-    .pod-follow-row { justify-content: center; }
-
-    .fs-scroll {
-        padding: 12px 16px;
-        flex-direction: column; gap: 16px; align-items: center;
-        justify-content: flex-start;
-    }
-    /* Fill the width: 90vw is ~350px on a 390px phone (was capped at 280). */
-    .fs-cover-wrap { --fs-cover-budget: min(90vw, 420px, max(180px, calc(100dvh - 400px))); }
-    .fs-bottom {
-        padding: 4px 20px 12px;
-        padding-bottom: calc(12px + var(--safe-bottom));
-    }
-    /* The book page is centred on a phone: so are its button and actions. */
-    .detail-view > .play-btn-large { align-self: center; max-width: 340px; }
-    .detail-view > .detail-actions, .detail-view > .offline-controls { align-self: center; align-items: center; justify-content: center; }
-
-    .tab span { font-size: 0.55rem; }
+    .h-scroll .card { width: 120px; }
 }
 
 @media (min-width: 768px) {
-    .grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
-    .detail-cover { max-width: 200px; max-height: 200px; }
+    .grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 22px 18px; }
+    :root { --gutter: 28px; }
     .h-scroll .card { width: 150px; }
 }
 
 /* ── Add audiobook (ABS_shim ABB → Real-Debrid) ── */
-.abb-search { display: flex; gap: 0.5rem; }
+.abb-search.search-bar { display: flex; gap: 0.5rem; padding: 4px 0 10px; border-bottom: none; }
 .abb-search input { flex: 1; min-width: 0; }
 .abb-search .search-wrap input { font-size: 16px; }
-.abb-go { padding: 0 1rem; background: var(--accent); color: #fff; border-radius: var(--radius); }
+.abb-go { min-height: 44px; padding: 0 1rem; background: var(--accent-fill); color: var(--on-accent); border-radius: var(--radius); }
 /* Browse-by-category row under the search bar (shim catalogue). */
-.abb-browse { display: flex; gap: 0.5rem; padding: 0 1rem 0.75rem; border-bottom: 1px solid var(--border); }
-.abb-browse select { flex: 1; min-width: 0; font-size: 16px; }
+.abb-browse { display: flex; gap: 0.4rem; padding: 0 0 0.75rem; border-bottom: 1px solid var(--border); }
+.abb-browse select { flex: 1; min-width: 0; font-size: 16px; padding-left: 10px; padding-right: 24px; }
 .abb-browse .abb-go { padding: 0.5rem 0.9rem; }
 .abb-more { display: block; width: 100%; text-align: center; }
 .abb-item { padding: 0.6rem 0.75rem; }
@@ -999,7 +1179,7 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
 .abb-lightbox { position: fixed; inset: 0; background: rgba(0,0,0,0.88); display: flex; align-items: center; justify-content: center; z-index: 200; padding: 1rem; cursor: zoom-out; }
 .abb-lightbox img { max-width: 100%; max-height: 100%; border-radius: 8px; box-shadow: 0 8px 40px var(--shadow); }
 .abb-grab-again { opacity: 0.7; }
-.abb-grab { padding: 0.4rem 0.8rem; background: var(--accent); color: #fff; border-radius: var(--radius); font-size: 0.85rem; white-space: nowrap; flex-shrink: 0; }
+.abb-grab { padding: 0.4rem 0.8rem; background: var(--accent-fill); color: var(--on-accent); border-radius: var(--radius); font-size: 0.85rem; white-space: nowrap; flex-shrink: 0; }
 .abb-grab:disabled { opacity: 0.75; }
 .abb-spinner { display: inline-block; width: 0.8em; height: 0.8em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: abb-spin 0.7s linear infinite; vertical-align: -0.1em; margin-right: 0.4em; }
 @keyframes abb-spin { to { transform: rotate(360deg); } }
@@ -1034,9 +1214,9 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
 .abb-row-btn { margin-left: auto; padding: 0.1rem 0.55rem; font-size: 0.75rem; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--text-muted); }
 .abb-row-name { font-weight: 500; overflow-wrap: anywhere; }
 .abb-bar { display: block; height: 3px; background: var(--border); border-radius: 2px; margin-top: 0.3rem; overflow: hidden; }
-.abb-bar > span { display: block; height: 100%; width: 0; background: var(--accent); transition: width 0.2s; }
-.abb-row.ok .abb-bar > span { background: #4ade80; }
-.abb-row.err .abb-row-status { color: #f5a524; }
+.abb-bar > span { display: block; height: 100%; width: 0; background: var(--accent-fill); transition: width 0.2s; }
+.abb-row.ok .abb-bar > span { background: var(--ok); }
+.abb-row.err .abb-row-status { color: var(--warn); }
 
 /* Listening stats page (App.showStats) */
 .stats-page { padding: 0.5rem 1rem 2rem; }
@@ -1054,7 +1234,7 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
 .stats-dow-row { display: flex; align-items: center; gap: 0.5rem; margin: 0.25rem 0; font-size: 0.8rem; }
 .stats-dow-name { width: 2.2rem; color: var(--text-muted); }
 .stats-dow-track { flex: 1; height: 0.6rem; background: var(--border); border-radius: 0.3rem; overflow: hidden; }
-.stats-dow-fill { height: 100%; background: var(--accent); border-radius: 0.3rem; }
+.stats-dow-fill { height: 100%; background: var(--accent-fill); border-radius: 0.3rem; }
 .stats-dow-val { width: 3.6rem; text-align: right; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .stats-year { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.85rem; background: var(--card-bg); border-radius: var(--radius); padding: 0.75rem; }
 .stats-list { display: flex; flex-direction: column; gap: 0.4rem; }
@@ -1069,11 +1249,10 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
 /* Author page header: photo (tap for the lightbox) and a clamped bio. */
 .author-header { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; padding: 1rem 1rem 0.5rem; }
 .author-photo { width: 160px; height: 160px; object-fit: cover; border-radius: 50%; cursor: zoom-in; box-shadow: 0 4px 16px var(--shadow); }
-.author-bio { font-size: 0.9rem; line-height: 1.45; color: var(--text-muted); white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; max-width: 40rem; }
+.author-bio { font-size: 0.9rem; line-height: 1.45; color: var(--text-muted); white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; max-width: 40rem; margin-bottom: 18px; }
 .author-bio.open { display: block; -webkit-line-clamp: unset; }
 
 /* ── Podcasts: show page, episode rows, feed browser ── */
-.podcast-desc { margin: 0.25rem 1rem 0.5rem; }
 .podcast-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.6rem; padding: 0 1rem 0.5rem; }
 .podcast-toggle { display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; color: var(--text-muted); }
 /* A show's own settings: one card, the actions as pills on top, then a row
@@ -1087,7 +1266,6 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
     flex: 1 1 100%; justify-content: space-between; min-height: 2.5rem; font-size: 0.9rem; color: var(--text);
 }
 [data-pod-show] > .podcast-actions > .podcast-toggle:has(input[type="checkbox"]) { justify-content: flex-start; }
-[data-pod-show] > .podcast-actions > [data-pod-status]:empty { display: none; }
 /* New-episode notifications: the show page's bell, and Settings' section. */
 .pod-bell-box:empty { display: none; }
 .pod-bell {
@@ -1110,8 +1288,9 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
     padding: 0.35rem 0.85rem; border: 1px solid var(--border); border-radius: 999px;
     background: none; color: var(--text-muted); font-size: 0.8rem; cursor: pointer;
 }
+.pod-follow, .pod-bell { min-height: 36px; }
 .pod-follow.is-on { color: var(--accent); border-color: var(--accent); }
-.pod-follow-cta { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; font-size: 0.9rem; padding: 0.45rem 1.1rem; }
+.pod-follow-cta { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); font-weight: 600; font-size: 0.9rem; padding: 0.45rem 1.1rem; }
 .pod-follow:disabled { opacity: 0.6; cursor: default; }
 /* The Add screen's "On this server": stored shows the caller doesn't follow. */
 .pod-server:empty { display: none; }
@@ -1143,7 +1322,7 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
 .pod-archive-progress .abb-bar { height: 4px; margin: 0.35rem 0; }
 .pod-archive-note { font-size: 0.75rem; color: var(--text-muted); line-height: 1.4; }
 .pod-archive-fails { margin-top: 0.4rem; font-size: 0.8rem; }
-.pod-archive-fails summary { cursor: pointer; color: #f5a524; }
+.pod-archive-fails summary { cursor: pointer; color: var(--warn); }
 .pod-archive-fails ul { list-style: none; margin: 0.3rem 0 0; padding: 0; }
 .pod-archive-fails li { display: flex; flex-direction: column; padding: 0.2rem 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
 .pod-archive-progress [data-archive-retry] { margin-top: 0.3rem; padding-left: 0; }
@@ -1166,32 +1345,42 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
 .an-run:disabled { cursor: default; color: var(--text); opacity: 1; }
 .an-title { display: block; font-size: 0.85rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .an-line { display: block; font-size: 0.72rem; color: var(--text-muted); line-height: 1.4; }
-.an-line.an-err { color: #e57373; }
+.an-line.an-err { color: var(--danger); }
 .an-line.an-state { color: var(--accent); }
 .an-toggle { padding-left: 0; margin-top: 0.4rem; }
 .an-more { align-self: center; }
-.episode-main { display: flex; align-items: center; position: relative; z-index: 1; }
-.episode-main .episode-open { flex: 1; min-width: 0; }
+.episode-row { -webkit-touch-callout: none; }
+.episode-row + .episode-row { border-top: none; }
+.episode-main { display: flex; align-items: center; min-height: 66px; }
+.episode-main .episode-open { flex: 1; min-width: 0; min-height: 66px; padding: 8px 0; gap: 12px; }
 .episode-open .tracklist-title { min-width: 0; }
-.episode-title { font-weight: 500; overflow-wrap: anywhere; }
+.episode-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 16px; font-weight: 600; line-height: 1.24; letter-spacing: -0.005em; overflow-wrap: anywhere; }
+@media (hover: hover) { .episode-open:hover { background: none; } .episode-open:hover .episode-title { color: var(--accent); } }
 /* The grey line under a title (App._episodeRowHtml): show, date, length and
    badges. Each bit is one piece that never breaks inside, and the dot
    before it is drawn here, in a strip the box clips at the left edge: a
    wrapped line starts clean and none ends on a dot. */
-.ep-meta { display: block; overflow: hidden; margin-top: 0.15rem; line-height: 1.45; }
+.ep-meta { display: block; overflow: hidden; margin-top: 2px; font-size: 13.5px; line-height: 1.45; }
 .ep-meta-in { display: flex; flex-wrap: wrap; align-items: center; margin-left: -0.9em; }
 .ep-bit { position: relative; padding-left: 0.9em; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .ep-bit::before { content: '\00B7'; position: absolute; left: 0.32em; }
-.episode-row.is-played .episode-title { color: var(--text-muted); font-weight: 400; }
-.episode-add { padding: 0.3rem 0.7rem; background: var(--accent); color: #fff; border: none; border-radius: var(--radius); font-size: 0.8rem; flex-shrink: 0; }
+/* A mark in words: chapters, ads, saved. */
+.ep-w, .ep-dl { display: inline-flex; align-items: center; gap: 3px; padding-left: 0.9em; white-space: nowrap; }
+.ep-w .ic, .ep-dl .ic { width: 14px; height: 14px; stroke-width: 2.1; }
+.ep-w.ad { color: var(--ad); }
+.ep-dl { color: var(--ok); }
+.episode-row.is-played .episode-title { color: var(--text-muted); font-weight: 500; }
+.episode-row.is-played .ep-cover { opacity: 0.5; }
+.episode-add { padding: 0.3rem 0.7rem; background: var(--accent-fill); color: var(--on-accent); border: none; border-radius: var(--radius); font-size: 0.8rem; flex-shrink: 0; }
 .episode-add:disabled { opacity: 0.7; }
 .episode-actions { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; align-items: center; }
-.podcast-add-bar { display: flex; justify-content: flex-end; padding: 0 0.5rem; }
+.podcast-add-bar { display: flex; justify-content: flex-end; }
+.podcast-add-bar .text-btn { min-height: 40px; padding-right: 0; }
 
 /* ── Playlists ── */
 .playlist-info { flex: 1; min-width: 0; }
-.playlist-play { background: var(--accent); color: #fff; border: none; border-radius: 50%; width: 2.2rem; height: 2.2rem; flex-shrink: 0; font-size: 0.85rem; }
-.playlist-header { padding: 0.5rem 0.25rem 0; }
+.playlist-play { background: var(--accent-fill); color: var(--on-accent); border: none; border-radius: 50%; width: 2.2rem; height: 2.2rem; flex-shrink: 0; font-size: 0.85rem; }
+.playlist-header { padding: 0; }
 .playlist-header .podcast-actions { padding: 0.6rem 0 0.4rem; }
 .playlist-header h3 { margin-bottom: 0.2rem; }
 .playlist-play-all { min-height: 2.5rem; padding: 0 1.1rem; border-radius: 999px; font-weight: 600; font-size: 0.9rem; }
@@ -1206,7 +1395,6 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
 .playlist-show { display: flex; align-items: center; gap: 0.6rem; padding: 0.4rem 0; border-bottom: 1px solid var(--border); font-size: 0.9rem; }
 
 /* Show page: downloaded badge and the unplayed-only filter */
-.ep-dl { display: inline-flex; align-items: center; justify-content: center; width: 1.05rem; height: 1.05rem; margin-right: 0.35rem; border-radius: 50%; background: var(--accent); color: #fff; vertical-align: -0.12rem; }
 .episodes-head { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
 .episodes-head .episodes-count { font-weight: 400; flex: 1; }
 /* Filter and order stay together, wrapping as a pair on a narrow phone */
@@ -1214,19 +1402,13 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
 .episodes-head .podcast-toggle { font-weight: 400; text-transform: none; letter-spacing: 0; }
 
 .ep-arch { display: inline-flex; align-items: center; justify-content: center; width: 1.05rem; height: 1.05rem; margin-right: 0.35rem; border-radius: 50%; background: var(--text-muted); color: var(--bg, #000); vertical-align: -0.12rem; }
-/* An episode with a video: a solid camera on an accent tab in the grey line,
-   a signifier only (Watch is on the episode page). Same colours as the
-   downloaded badge, a different shape, so it reads at a glance while
-   scrolling without being mistaken for it. */
-.ep-video { display: inline-flex; align-items: center; justify-content: center; margin-left: 0.35rem; padding: 0.12rem 0.3rem; border-radius: 0.3rem; background: var(--accent); color: #fff; vertical-align: -0.2em; line-height: 0; }
-.ep-video svg { display: block; }
 /* Chapter marks (App._episodeMarks): quieter than the video tab. The
    publisher's chapters an outlined accent tab, Rhapsode's a tinted one
    with a spark, ads analysed a bare muted scissors. */
 .ep-mark { display: inline-flex; align-items: center; justify-content: center; margin-left: 0.3rem; padding: 0.08rem 0.22rem; border-radius: 0.3rem; border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); color: var(--accent); vertical-align: -0.2em; line-height: 0; }
 .ep-mark svg { display: block; }
 .ep-mark-gen { border-color: transparent; background: color-mix(in srgb, var(--accent) 22%, transparent); }
-.ep-mark-ads { border-color: transparent; padding-left: 0.05rem; padding-right: 0.05rem; color: var(--text-muted); }
+.ep-mark-ads { border-color: transparent; padding-left: 0.05rem; padding-right: 0.05rem; color: var(--ad); }
 .ep-mark-text { margin-left: 0.3rem; font-size: 0.75rem; line-height: 1.2; }
 /* "No ads" (the analysis found no inserted ads) and the audio host's name:
    text pills. No ads is a filled accent tint, unlike the outlined chapter
@@ -1239,7 +1421,7 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
 .fs-marks { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.35rem; margin: 0.35rem 0 0.1rem; }
 .fs-marks[hidden] { display: none; }
 .fs-marks .ep-mark { margin-left: 0; padding: 0.15rem 0.45rem; }
-.fs-marks .ep-mark-ads { padding: 0.15rem 0.45rem; border: 1px solid color-mix(in srgb, var(--text-muted) 40%, transparent); }
+.fs-marks .ep-mark-ads { padding: 0.15rem 0.45rem; border: 1px solid color-mix(in srgb, var(--ad) 45%, transparent); }
 .episode-dlbtn[hidden] { display: none; }
 .episode-dlbtn { background: none; border: none; color: var(--text-muted); padding: 0; cursor: pointer; flex-shrink: 0; font-size: 0.75rem; min-width: 2.5rem; min-height: 2.75rem; display: inline-flex; align-items: center; justify-content: center; }
 .episode-dlbtn.busy { color: var(--accent); }
@@ -1249,69 +1431,57 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
 .tracklist.filter-archived .episode-row:not(.is-archived) { display: none; }
 /* The episode in the player (App.paintPlayingEpisode): accent title, and
    three bars that move while it plays and stop when it's paused. */
-.episode-row.is-playing .episode-title { color: var(--accent); font-weight: 600; }
-.episode-row.is-playing .tracklist-progress { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.episode-row.is-playing .episode-title { color: var(--accent); }
 .ep-eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 0.8rem; margin-right: 0.4rem; vertical-align: -0.05rem; }
-.ep-eq i { display: block; width: 3px; height: 100%; background: var(--accent); border-radius: 1px; transform-origin: bottom; animation: ep-eq 0.9s ease-in-out infinite; }
+.ep-eq i { display: block; width: 3px; height: 100%; background: var(--accent-fill); border-radius: 1px; transform-origin: bottom; animation: ep-eq 0.9s ease-in-out infinite; }
 .ep-eq i:nth-child(2) { animation-delay: -0.3s; }
 .ep-eq i:nth-child(3) { animation-delay: -0.6s; }
-.episode-row.is-paused .ep-eq i { animation-play-state: paused; }
 @keyframes ep-eq { 0%, 100% { transform: scaleY(0.3); } 50% { transform: scaleY(1); } }
 @media (prefers-reduced-motion: reduce) { .ep-eq i { animation: none; transform: scaleY(0.7); } }
 .ep-arch-logo { background: none; width: 1.25rem; height: 0.85rem; border-radius: 0; }
 .ep-arch-logo svg { width: 100%; height: 100%; display: block; }
 
-/* A row's round play button (App._toggleEpisode): filled, with a pause
-   icon, while its episode is the one playing (paintPlayingEpisode's
-   is-playing / is-paused classes). */
+/* A row's round button (App._ringHtml): the ring is how far you are (--p,
+   per cent, set on the row), the middle plays or pauses. A conic gradient
+   under a disc of the page's colour: no SVG and no mask per row, so 500 of
+   them cost a scroll nothing. */
+.episode-row { --p: 0; --row-bg: var(--content-bg); }
 .episode-playbtn {
-    flex-shrink: 0; width: 2.1rem; height: 2.1rem; margin: 0 0.45rem 0 0.25rem; padding: 0;
-    display: inline-flex; align-items: center; justify-content: center;
-    border-radius: 50%; border: 1.5px solid var(--accent); background: none; color: var(--accent); cursor: pointer;
-    position: relative;
+    position: relative; flex-shrink: 0; width: 44px; height: 44px; margin: 0 0 0 10px; padding: 0; border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center; color: var(--text); cursor: pointer; -webkit-tap-highlight-color: transparent;
+    background: radial-gradient(circle closest-side, var(--row-bg) calc(100% - 3px), transparent calc(100% - 2.4px)), conic-gradient(var(--accent-fill) calc(var(--p) * 1%), var(--border-strong) 0);
 }
-/* The circle stays 34 px; what takes the tap is 44. */
-.episode-playbtn::after { content: ''; position: absolute; inset: -5px; }
-.episode-playbtn .i-pause, .ep-play-big .i-pause { display: none; }
-.episode-row.is-playing:not(.is-paused) .episode-playbtn { background: var(--accent); color: #fff; }
-.episode-row.is-playing:not(.is-paused) .episode-playbtn .i-play,
-.ep-play-big.is-playing .i-play { display: none; }
-.episode-row.is-playing:not(.is-paused) .episode-playbtn .i-pause,
-.ep-play-big.is-playing .i-pause { display: block; }
+.episode-playbtn .ic { width: 18px; height: 18px; }
+.episode-playbtn .i-play { margin-left: 1px; }
+.episode-playbtn .i-pause, .episode-playbtn .i-check { display: none; }
+.is-played:not(.is-playing) .episode-playbtn { color: var(--text-muted); }
+.is-played:not(.is-playing) .episode-playbtn .i-play { display: none; }
+.is-played:not(.is-playing) .episode-playbtn .i-check { display: block; }
+.episode-row.is-playing .episode-playbtn { color: var(--on-accent); background: radial-gradient(circle closest-side, var(--accent-fill) calc(100% - 5px), var(--row-bg) calc(100% - 4.400px), var(--row-bg) calc(100% - 3px), transparent calc(100% - 2.4px)), conic-gradient(var(--accent-fill) calc(var(--p) * 1%), var(--border-strong) 0); }
+.episode-row.is-playing:not(.is-paused) .i-play { display: none; }
+.episode-row.is-playing:not(.is-paused) .i-pause { display: block; }
+/* A phone's lists of many shows keep to the ring; saving and archiving are
+   on a long press (App._openRowMenu) and on the episode's page. */
+@media (max-width: 767px) { .compact .episode-dlbtn { display: none; } }
+.dl-row .dl-remove { flex-shrink: 0; min-height: 44px; padding: 0 6px; color: var(--danger); font-weight: 600; }
 
 /* ── Episode page (App.showEpisode) ── */
-.episode-page { display: flex; flex-direction: column; gap: 0.75rem; max-width: 40rem; margin: 0 auto; }
-.ep-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 0.35rem; padding-top: 0.25rem; }
-.ep-hero-cover { width: 150px; height: 150px; object-fit: cover; border-radius: var(--radius); background: var(--card-bg); box-shadow: 0 4px 16px var(--shadow); }
-.ep-hero-show { background: none; border: none; color: var(--accent); font-size: 0.85rem; cursor: pointer; padding: 0.2rem 0.4rem; margin-top: 0.35rem; }
-.ep-hero-title { font-size: 1.2rem; line-height: 1.3; margin: 0; overflow-wrap: anywhere; }
-.ep-hero-meta { color: var(--text-muted); font-size: 0.8rem; }
-.ep-hero-bar { width: 100%; max-width: 300px; height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; margin: 0.3rem 0 0.4rem; }
-.ep-hero-bar > div { height: 100%; background: var(--accent); transition: width 0.25s linear; }
-.ep-actions { display: flex; justify-content: center; gap: 0.25rem; width: 100%; margin-top: 0.35rem; }
-.ep-act {
-    flex: 1; max-width: 5.5rem; display: flex; flex-direction: column; align-items: center; gap: 0.25rem;
-    background: none; border: none; color: var(--text-muted); font-size: 0.7rem; padding: 0.4rem 0.2rem;
-    cursor: pointer; border-radius: var(--radius);
-}
-.ep-act.is-on, .ep-act.busy { color: var(--accent); }
-.ep-act:disabled { cursor: default; }
-.ep-act .ep-arch { width: 22px; height: 22px; margin: 0; }
-.ep-act .ep-arch-logo { width: 32px; height: 22px; }
-@media (hover: hover) { .ep-act:hover:not(:disabled) { color: var(--accent); } }
+.episode-page { display: flex; flex-direction: column; }
+.ep-hero-show { padding: 0; min-height: 32px; text-align: left; }
+.hero .fact { display: flex; align-items: center; gap: 5px; font-weight: 600; }
+.hero .fact .ic { width: 15px; height: 15px; }
+.hero .fact.ad { color: var(--ad); }
+.hero button.fact { min-height: 40px; padding: 0; font-size: 14px; color: var(--accent); }
+.hero .fact[hidden] { display: none; }
 .ep-more { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.25rem 1rem; align-items: center; }
 .ep-more:empty { display: none; }
 .ep-more .episode-actions { width: 100%; justify-content: center; }
 /* Watch beside Play on an episode with video (App._openWatch). Play keeps
    the room, and its label stays on one line ("Resume · 1:02:33 left"). */
-.ep-play-row { display: flex; gap: 0.5rem; width: 100%; max-width: 340px; }
-.ep-play-row .ep-play-big { flex: 1; min-width: 0; width: auto; max-width: none; padding-left: 0.9rem; padding-right: 0.9rem; }
-.ep-play-row .ep-play-big span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ep-watch-btn {
-    flex-shrink: 0; display: flex; align-items: center; justify-content: center; gap: 0.4rem;
-    padding: 0.75rem 0.9rem; border-radius: var(--radius); border: 1.5px solid var(--accent);
-    background: none; color: var(--accent); font-weight: 600; font-size: 1rem; cursor: pointer;
-}
+.ep-play-row { display: flex; gap: 10px; }
+.ep-play-row .ep-play-big { flex: 1.5; min-width: 0; width: auto; }
+.ep-watch-btn { flex: 1; display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 56px; border-radius: 18px; border: 1.5px solid var(--border-strong); font-size: 15px; font-weight: 650; }
+.ep-watch-btn .ic { width: 20px; height: 20px; }
 @media (hover: hover) { .ep-watch-btn:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); } }
 
 /* ── Watch (App._openWatch): over everything, the fullscreen player too.
@@ -1345,17 +1515,18 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
    -1rem: sticky stops at main's padding edge, which left a strip of text
    showing above the bar. */
 .ep-tabs {
-    position: sticky; top: -1rem; z-index: 3; display: flex; gap: 0.25rem; align-items: center;
-    margin: 0 -1rem; padding: 0 1rem; background: var(--content-bg); border-bottom: 1px solid var(--border);
+    position: sticky; top: calc(-1 * var(--main-top)); z-index: 3; display: flex; gap: 22px; align-items: center;
+    margin: 12px calc(-1 * var(--gutter)) 10px; padding: 0 var(--gutter); background: var(--content-bg); border-bottom: 1px solid var(--border);
 }
-.ep-tabs [role=tab] {
-    background: none; border: none; border-bottom: 2px solid transparent; color: var(--text-muted);
-    font-size: 0.9rem; padding: 0.7rem 0.55rem; cursor: pointer; white-space: nowrap;
-}
-.ep-tabs [role=tab][aria-selected=true] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
-.ep-tab-n { font-size: 0.7rem; color: var(--text-muted); font-weight: 400; }
-.ep-now { margin-left: auto; background: var(--accent); color: #fff; border: none; border-radius: 999px; font-size: 0.75rem; padding: 0.25rem 0.75rem; cursor: pointer; }
-.ep-panel { padding: 0 0.25rem 1rem; }
+.ep-tabs [role=tab] { position: relative; height: 44px; padding: 0; font-size: 16px; font-weight: 600; color: var(--text-muted); white-space: nowrap; }
+.ep-tabs [role=tab] small { margin-left: 4px; font-size: 13px; }
+.ep-tabs [role=tab][aria-selected=true] { color: var(--text); }
+.ep-tabs [role=tab][aria-selected=true]::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; border-radius: 2px 2px 0 0; background: var(--accent-fill); }
+.ep-now { margin-left: auto; background: var(--accent-fill); color: var(--on-accent); border: none; border-radius: 999px; font-size: 0.75rem; padding: 0.25rem 0.75rem; cursor: pointer; }
+.ep-panel { padding: 0 0 1rem; }
+.pod-status { min-height: 0; text-align: center; font-size: 14px; }
+.pod-status:empty { display: none; }
+.few .pod-find-row:nth-child(n+6) { display: none; }
 .ep-notes { font-size: 0.92rem; line-height: 1.55; overflow-wrap: anywhere; }
 .ep-notes p, .ep-notes ul, .ep-notes ol, .ep-notes blockquote { margin: 0 0 0.75rem; }
 .ep-notes ul, .ep-notes ol { padding-left: 1.25rem; }
@@ -1378,10 +1549,14 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
     bottom: calc(var(--tab-height) + var(--player-height) + var(--safe-bottom) + 12px);
     max-width: calc(100vw - 32px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     padding: 0.55rem 1.1rem; border-radius: 999px; border: none; cursor: pointer;
-    background: var(--accent); color: #fff; font-size: 0.9rem; font-weight: 600;
+    background: var(--accent-fill); color: var(--on-accent); font-size: 0.9rem; font-weight: 600;
     box-shadow: 0 4px 14px var(--shadow);
 }
 .ad-skip-pill[hidden] { display: none; }
+/* In the fullscreen player: over the foot of the cover, clear of the controls. */
+/* The trays open in the same place. */
+body.tray-open .ad-skip-pill, body.tray-open .noads-sheet { visibility: hidden; }
+body.fs-open .ad-skip-pill, body.fs-open .noads-sheet { bottom: 350px; }
 /* "Play without ads" waiting (App._paintNoAds): a card above the mini
    player, over the fullscreen player too, until it plays or is cancelled. */
 .noads-sheet {
@@ -1403,12 +1578,11 @@ html.hide-collections .tab[data-tab="collections"] { display: none; }
 @keyframes noads-spin { to { transform: rotate(360deg); } }
 .noads-btns { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.65rem; }
 .noads-btns button { border-radius: 999px; padding: 0.45rem 0.95rem; font-size: 0.85rem; font-weight: 600; cursor: pointer; border: 1px solid var(--border); background: none; color: var(--text); }
-.noads-btns .noads-play { background: var(--accent); border-color: var(--accent); color: #fff; }
+.noads-btns .noads-play { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); }
 .tr-note { margin: 0.5rem 0; }
 .tr-note-top { margin: 0 0 0.6rem; padding: 0.5rem 0.7rem; border-left: 3px solid var(--border); font-size: 0.85rem; }
 
-/* Fullscreen player: an episode's title opens its page (Transcript is
-   .fs-pill in .fs-extras). */
+/* Fullscreen player: an episode's title opens its page (so does
+   the "more" menu). */
 .fs-title.is-link { cursor: pointer; }
-.fs-title.is-link::after { content: ' \203A'; color: var(--text-muted); font-weight: 400; }
 

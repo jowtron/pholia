@@ -24,7 +24,10 @@ const App = {
             if (!(img instanceof HTMLImageElement)) return;
             const box = img.parentElement;
             if (!box || !box.classList.contains('cover-box')) return;
-            if (img.naturalWidth && img.naturalHeight) box.style.setProperty('--ar', (img.naturalWidth / img.naturalHeight).toFixed(4));
+            if (!img.naturalWidth || !img.naturalHeight) return;
+            const ar = img.naturalWidth / img.naturalHeight;
+            box.style.setProperty('--ar', ar.toFixed(4));
+            this._coverSeen(box, ar);
         }, true);
         Player.init();
         this.bindEvents();
@@ -324,7 +327,7 @@ const App = {
     applyTabVisibility() {
         const hideCollections = localStorage.getItem('pholia_hide_collections') === 'true';
         document.documentElement.classList.toggle('hide-collections', hideCollections);
-        if (hideCollections && this.currentTab === 'collections') this.switchTab('home');
+        if (hideCollections && this.currentTab === 'collections') this.switchTab('library');
     },
 
     _updateBannerShown: false,
@@ -464,7 +467,16 @@ const App = {
 
         // Tabs
         document.querySelectorAll('.tab').forEach(tab => {
-            tab.addEventListener('click', () => this.switchTab(tab.dataset.tab));
+            tab.addEventListener('click', () => {
+                const t = tab.dataset.tab;
+                if (t === 'library') this.openLibrary();
+                else this.switchTab(t);
+                if (t === 'search') this._focusSearch();
+            });
+        });
+        document.getElementById('lib-rows').addEventListener('click', (e) => {
+            const row = e.target.closest('[data-row]')?.dataset.row;
+            if (row) this.switchTab(row);
         });
 
         // Header
@@ -480,7 +492,8 @@ const App = {
             const img = e.target.closest && e.target.closest('img.author-photo');
             if (img) this._abbLightbox(img.dataset.full || img.src, img.src);
         });
-        document.getElementById('search-btn').addEventListener('click', () => this.showSearch());
+        document.getElementById('downloads-btn').addEventListener('click', () => this.showDownloads());
+        document.getElementById('page-more').addEventListener('click', (e) => this._openPageMenu(e.currentTarget));
         document.getElementById('abb-btn').addEventListener('click', () => this.toggleAdd());
         document.getElementById('content').addEventListener('scroll', (e) => {
             if (e.target.classList?.contains('h-scroll')) this._markShelves(e.target);
@@ -489,7 +502,14 @@ const App = {
         window.addEventListener('resize', () => this._markShelves());
 
         // Search
-        document.getElementById('search-cancel').addEventListener('click', () => this.hideSearch());
+        document.getElementById('search-cancel').addEventListener('click', () => this._leaveSearch());
+        document.getElementById('search-scope').addEventListener('click', (e) => {
+            const b = e.target.closest('[data-scope]');
+            if (!b) return;
+            this._searchScope = b.dataset.scope;
+            this._paintSearchScope();
+            this.doSearch(document.getElementById('search-input').value, null, { now: true });
+        });
         document.getElementById('search-input').addEventListener('input', debounce(e => this.doSearch(e.target.value), 300));
         // Enter: put the keyboard away and search now, directory included.
         document.getElementById('search-input').addEventListener('keydown', (e) => {
@@ -611,46 +631,70 @@ const App = {
             this.currentLibraryId = e.target.value;
             localStorage.setItem('pholia_library', this.currentLibraryId);
             this.updateMediaType();
-            this.switchTab('home');
+            this.openLibrary();
         });
 
         // Mini player
         document.getElementById('player-bar').addEventListener('click', e => {
-            if (!e.target.closest('.pp-controls') && !e.target.closest('.pp-sleep-btn') &&
-                !e.target.closest('.pp-sleep-menu') && !e.target.closest('.pp-scrubber')) {
+            if (!e.target.closest('.pp-controls, .pp-sleep-btn, .pp-scrubber')) {
                 this.openFullscreen();
             }
         });
         document.getElementById('pp-play').addEventListener('click', e => { e.stopPropagation(); Player.toggle(); });
 
-        // Mini player scrubber
-        const ppSeek = document.getElementById('pp-seek');
-        ppSeek.addEventListener('mousedown', () => ppSeek.dataset.dragging = 'true');
-        ppSeek.addEventListener('touchstart', () => ppSeek.dataset.dragging = 'true');
-        ppSeek.addEventListener('change', () => {
-            delete ppSeek.dataset.dragging;
-            Player.seekToBarPercent(parseFloat(ppSeek.value));
-        });
-        ppSeek.addEventListener('click', e => e.stopPropagation());
-
-        // Sleep timer (mini)
-        document.getElementById('pp-sleep').addEventListener('click', e => {
-            e.stopPropagation();
-            this._offerSleepEpisode();
-            document.getElementById('pp-sleep-menu').classList.toggle('open');
-        });
-        document.querySelectorAll('#pp-sleep-menu button[data-minutes]').forEach(btn => {
-            btn.addEventListener('click', e => {
-                e.stopPropagation();
-                const val = btn.dataset.minutes;
-                Player.startSleep(/^\d/.test(val) ? parseFloat(val) : val);
-                document.getElementById('pp-sleep-menu').classList.remove('open');
+        // The rails. `dragging` keeps the tick off the knob while it is held.
+        const wireRail = (id, which) => {
+            const el = document.getElementById(id);
+            const hold = () => { el.dataset.dragging = 'true'; };
+            // A press that moved nothing fires no `change`: let go anyway.
+            const release = () => setTimeout(() => { delete el.dataset.dragging; }, 400);
+            el.addEventListener('mousedown', hold);
+            el.addEventListener('touchstart', hold, { passive: true });
+            for (const ev of ['mouseup', 'touchend', 'touchcancel']) el.addEventListener(ev, release);
+            el.addEventListener('input', () => {
+                Player.paintRail(which, parseFloat(el.value));
+                if (which === 'fs') document.getElementById('fs-elapsed').textContent = formatTime((el.value / 100) * Player.getBarProgress().duration);
             });
+            el.addEventListener('change', () => {
+                delete el.dataset.dragging;
+                Player.seekToBarPercent(parseFloat(el.value));
+            });
+            el.addEventListener('click', e => e.stopPropagation());
+        };
+        wireRail('pp-seek', 'pp');
+        wireRail('fs-seek', 'fs');
+
+        // The sleep and speed trays (openTray), from either player.
+        document.getElementById('pp-sleep').addEventListener('click', e => { e.stopPropagation(); this.openTray('sleep'); });
+        document.getElementById('fs-sleep').addEventListener('click', () => this.openTray('sleep'));
+        document.getElementById('fs-speed').addEventListener('click', () => this.openTray('speed'));
+        document.getElementById('tray-scrim').addEventListener('click', () => this.closeTray());
+        document.getElementById('sleep-tray').addEventListener('click', e => {
+            const btn = e.target.closest('button');
+            if (!btn) return;
+            const v = btn.dataset.sleep;
+            if (btn.id === 'sleep-more5') Player.extendSleep(5);
+            else if (v === 'off') Player.clearSleep();
+            else Player.startSleep(/^\d/.test(v) && v ? parseFloat(v) : v);
+            this.closeTray();
         });
-        document.getElementById('pp-sleep-cancel').addEventListener('click', e => {
+        document.getElementById('speed-tray').addEventListener('click', e => {
+            const v = e.target.closest('[data-speed]')?.dataset.speed;
+            if (!v) return;
+            Player.setSpeed(parseFloat(v));
+            document.getElementById('setting-speed').value = v;
+            this.closeTray();
+        });
+        for (const id of ['doze-bar', 'fs-doze']) document.getElementById(id).addEventListener('click', e => {
+            const b = e.target.closest('[data-doze]');
+            if (!b) return;
             e.stopPropagation();
-            Player.clearSleep();
-            document.getElementById('pp-sleep-menu').classList.remove('open');
+            this._dozeTap(b.dataset.doze);
+        });
+        document.addEventListener('keydown', e => {
+            if (e.key !== 'Escape') return;
+            if (this._menu) this.closeMenu();
+            else if (this._tray) this.closeTray(); else this._toggleFsMenu(false);
         });
 
         // Fullscreen player
@@ -660,35 +704,6 @@ const App = {
         document.getElementById('fs-forward').addEventListener('click', () => Player.skip(Player.skipDuration, 'fs-forward-btn'));
         document.getElementById('fs-prev-ch').addEventListener('click', () => Player.prevChapter());
         document.getElementById('fs-next-ch').addEventListener('click', () => Player.nextChapter());
-
-        const fsSeek = document.getElementById('fs-seek');
-        fsSeek.addEventListener('mousedown', () => fsSeek.dataset.dragging = 'true');
-        fsSeek.addEventListener('touchstart', () => fsSeek.dataset.dragging = 'true');
-        fsSeek.addEventListener('input', () => {
-            const t = (fsSeek.value / 100) * Player.getBarProgress().duration;
-            document.getElementById('fs-elapsed').textContent = formatTime(t);
-        });
-        fsSeek.addEventListener('change', () => {
-            delete fsSeek.dataset.dragging;
-            Player.seekToBarPercent(parseFloat(fsSeek.value));
-        });
-
-        // FS sleep
-        document.getElementById('fs-sleep').addEventListener('click', () => {
-            this._offerSleepEpisode();
-            document.getElementById('fs-sleep-menu').classList.toggle('open');
-        });
-        document.querySelectorAll('#fs-sleep-menu button[data-minutes]').forEach(btn => {
-            btn.addEventListener('click', () => {
-                const val = btn.dataset.minutes;
-                Player.startSleep(/^\d/.test(val) ? parseFloat(val) : val);
-                document.getElementById('fs-sleep-menu').classList.remove('open');
-            });
-        });
-        document.getElementById('fs-sleep-cancel').addEventListener('click', () => {
-            Player.clearSleep();
-            document.getElementById('fs-sleep-menu').classList.remove('open');
-        });
 
         // FS author → the author's page. Delegated, because the line is
         // rebuilt whenever the playing book changes.
@@ -708,12 +723,26 @@ const App = {
             this.showAuthorDetail(link.dataset.authorId, link.dataset.authorName);
         });
 
-        // FS cover flip — tap cover to show file info on the back
+        // The cover: the file details; with the sleep timer running, five more
+        // minutes (a target you can hit in the dark); shrunk beside a list,
+        // the way back.
         const coverWrap = document.getElementById('fs-cover-wrap');
-        coverWrap.addEventListener('click', () => coverWrap.classList.toggle('is-flipped'));
+        const coverTap = () => {
+            if (this._fsDragged) { this._fsDragged = false; return; }
+            if (this._fsPaneOpen()) this.showFsStage('cover');
+            else if (Player.sleepActive()) Player.extendSleep(5);
+            else this.showFsDetails(true);
+        };
+        coverWrap.addEventListener('click', coverTap);
         coverWrap.addEventListener('keydown', e => {
-            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); coverWrap.classList.toggle('is-flipped'); }
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this._fsDragged = false; coverTap(); }
         });
+        document.getElementById('fs-details').addEventListener('click', e => {
+            if (this._fsDragged) { this._fsDragged = false; return; }
+            if (e.target.closest('a, button') || window.getSelection?.()?.toString()) return;
+            this.showFsDetails(false);
+        });
+        new ResizeObserver(() => this._layoutFsCover()).observe(document.getElementById('fs-cover-area'));
 
         // A timestamp in an episode's notes plays from there (links open in
         // a new tab by themselves, _notesHtml).
@@ -724,28 +753,35 @@ const App = {
             if (Number.isFinite(t)) Player.loadTime(t, 'fs-notes');
         });
 
-        // FS description expand/collapse
-        document.getElementById('fs-description-toggle').addEventListener('click', () => {
-            const d = document.getElementById('fs-description');
-            const btn = document.getElementById('fs-description-toggle');
-            const collapsed = d.classList.toggle('is-collapsed');
-            btn.textContent = collapsed ? 'Read more' : 'Show less';
+        // A podcast episode: its title opens the episode's page.
+        document.getElementById('fs-title').addEventListener('click', () => { if (Player.item?.episodeId) this._openPlayingPage('notes'); });
+        document.getElementById('fs-open-page').addEventListener('click', () => this._openPlayingPage('notes'));
+        document.getElementById('fs-more').addEventListener('click', () => this._toggleFsMenu());
+        document.getElementById('fs-menu').addEventListener('click', e => {
+            const act = e.target.closest('[data-act]')?.dataset.act;
+            if (!act) return;
+            this._toggleFsMenu(false);
+            if (act === 'details') { this.showFsStage('cover'); this.showFsDetails(true); }
+            else if (act === 'page') this._openPlayingPage('notes');
+            else if (act === 'transcript') this._openPlayingPage('transcript');
+            else if (act === 'by') document.querySelector('#fs-author .author-link')?.click();
         });
 
-        // A podcast episode: its title opens the episode's page, and
-        // Transcript opens it on the transcript, which follows the playhead.
-        const openPlayingEpisode = (tab) => {
-            const it = Player.item;
-            if (!it?.episodeId) return;
-            this.closeFullscreen();
-            this.openEpisodeById(it.id, it.episodeId, { tab });
-        };
-        document.getElementById('fs-title').addEventListener('click', () => openPlayingEpisode('notes'));
-        document.getElementById('fs-open-transcript').addEventListener('click', () => openPlayingEpisode('transcript'));
-
-        // Cover | Chapters, above the artwork (see showFsChapters)
-        document.getElementById('fs-view-cover').addEventListener('click', () => this.showFsChapters(false));
-        document.getElementById('fs-view-chapters').addEventListener('click', () => this.showFsChapters(true));
+        // The lists in the cover's place (showFsStage); the button of the one
+        // showing puts the cover back.
+        for (const [id, pane] of [['fs-view-chapters', 'chapters'], ['fs-view-transcript', 'transcript'], ['fs-view-queue', 'queue']]) {
+            document.getElementById(id).addEventListener('click', () => this.showFsStage(this._fsPaneOpen() === pane ? 'cover' : pane));
+        }
+        document.getElementById('fs-chapter-line').addEventListener('click', () => { if (Player.chapters.length) this.showFsStage('chapters'); });
+        this._wireFsTranscript();
+        document.getElementById('fs-queue').addEventListener('click', e => {
+            const i = Number(e.target.closest('[data-q]')?.dataset.q);
+            if (this._fsDragged) { this._fsDragged = false; return; }
+            const q = this._queue, it = q?.items[i];
+            if (!it) return;
+            const show = { id: it.libraryItemId, libraryId: it.libraryItem?.libraryId, media: it.libraryItem?.media || {} };
+            this.playEpisode(it.libraryItemId, it.episodeId, it.episode, show, { queue: { ...q, index: i } });
+        });
         this._wireFsSwipe();
         this._wireContentGestures();
         this._wireInlineSearch();
@@ -771,21 +807,19 @@ const App = {
         // Podcast downloads kept current, and "played" marks made offline
         // delivered, a little after launch (clear of the cold-launch work).
         setTimeout(() => { if (ABS.token && !this._offlineMode) this._podcastHousekeeping(true); }, 15000);
+        // Listen shows what is on the phone while there is no network.
+        window.addEventListener('offline', () => this._paintListen());
         window.addEventListener('online', () => {
+            this._paintListen();
+            this._refreshStaleTab();
             if (ABS.token) setTimeout(() => this._podcastHousekeeping(true), 3000);
             if (this._offlineMode && ABS.token) {
                 this.retryConnect();
             }
         });
 
-        // Close sleep menu when clicking elsewhere
         document.addEventListener('click', e => {
-            if (!e.target.closest('.pp-sleep-btn') && !e.target.closest('.pp-sleep-menu')) {
-                document.getElementById('pp-sleep-menu').classList.remove('open');
-            }
-            if (!e.target.closest('.fs-sleep-btn') && !e.target.closest('.fs-sleep-menu')) {
-                document.getElementById('fs-sleep-menu').classList.remove('open');
-            }
+            if (!e.target.closest('#fs-more, #fs-menu')) this._toggleFsMenu(false);
         });
     },
 
@@ -882,7 +916,7 @@ const App = {
                     // and, if that moved us to a different library, re-render.
                     const before = this.currentLibraryId;
                     this.setupLibrarySelector();
-                    if (this.currentLibraryId !== before) this.switchTab('home');
+                    this._librariesChanged(before);
                 }
                 const offer = this._pendingHandoffOffer;
                 this._pendingHandoffOffer = null;
@@ -902,19 +936,16 @@ const App = {
                     this._offerPasswordReset();
                 } else {
                     // Network error or server down — keep credentials, show main UI
+                    if (!e.isNetwork && !e.status) console.error('launch', e);
                     this._offlineMode = true;
                     // With cached shelves painted there's nothing better to show:
-                    // the Downloaded row works, and visibilitychange/online retry.
-                    if (cachedLibs) return;
+                    // what is on the phone plays, and visibilitychange/online retry.
+                    if (cachedLibs) { this._paintListen(); return; }
                     this.showMain();
                     const serverLink = ABS.serverUrl || savedServer || '';
-                    this.setContent(
-                        '<div class="loading">' +
-                        'Could not reach server. Your session is saved.' +
-                        (serverLink ? `<br><a href="${serverLink}" target="_blank" style="color:var(--accent);font-size:0.85rem">Open server to test connection</a>` : '') +
-                        '<br><button id="retry-connect" class="text-btn" style="margin-top:1rem;font-size:1rem">Retry</button>' +
-                        '</div>'
-                    );
+                    this.setContent('<div class="empty-state stacked"><b>Could not reach server</b><span>Your session is saved.</span>'
+                        + (serverLink ? `<a class="text-btn" href="${esc(serverLink)}" target="_blank">Open server to test connection</a>` : '')
+                        + '<button id="retry-connect" class="play-btn-large">Retry</button></div>');
                     document.getElementById('retry-connect')?.addEventListener('click', () => this.retryConnect());
                     return;
                 }
@@ -970,12 +1001,22 @@ const App = {
             this.libraries = libs;
             const before = this.currentLibraryId;
             this.setupLibrarySelector();
-            if (this.currentLibraryId !== before) this.switchTab('home');
+            this._librariesChanged(before);
         } catch { /* offline or server down: keep the list we have */ }
     },
 
+    // The list of libraries changed under the app: Listen covers all of
+    // them, Library may have lost the one it was on. A page being read stays.
+    _librariesChanged(before) {
+        this._syncChrome();
+        if (this.navStack.length) return;
+        if (this.currentTab === 'home') this.showHome();
+        else if (this.currentLibraryId !== before && this._dockTab(this.currentTab) === 'library') this.openLibrary();
+    },
+
     async _fetchLibraries() {
-        const libs = await ABS.getLibraries();
+        const libs = await ABS.getLibraries() || [];
+        this._libsLoaded = true;
         this._saveCachedLibraries({ serverUrl: ABS.serverUrl, username: localStorage.getItem('pholia_username') }, libs);
         return libs;
     },
@@ -1229,12 +1270,17 @@ const App = {
     },
 
     async retryConnect() {
-        this.setContent('<div class="loading">Connecting...</div>');
+        // With Listen or a page on screen there is something to keep: try
+        // again quietly. Only the bare "could not reach server" page shows
+        // the attempt.
+        const bare = !!document.getElementById('retry-connect');
+        if (bare) this.setContent('<div class="loading">Connecting...</div>');
         try {
             this.libraries = await this._fetchLibraries();
             this._offlineMode = false;
+            const before = this.currentLibraryId;
             this.setupLibrarySelector();
-            this.switchTab('home');
+            if (bare) this.switchTab('home'); else this._librariesChanged(before);
         } catch (e) {
             if (e.status === 401 || e.status === 403) {
                 // Token expired while offline — need to re-login
@@ -1244,13 +1290,8 @@ const App = {
                 document.getElementById('login-screen').classList.add('active');
                 document.getElementById('login-error').textContent = 'Session expired. Please log in again.';
                 this._offerPasswordReset();
-            } else {
-                this.setContent(
-                    '<div class="loading">' +
-                    'Still unable to reach server.' +
-                    '<br><button id="retry-connect" class="text-btn" style="margin-top:1rem;font-size:1rem">Retry</button>' +
-                    '</div>'
-                );
+            } else if (bare) {
+                this.setContent('<div class="empty-state stacked"><b>Still unable to reach server</b><button id="retry-connect" class="play-btn-large">Retry</button></div>');
                 document.getElementById('retry-connect')?.addEventListener('click', () => this.retryConnect());
             }
         }
@@ -1372,6 +1413,7 @@ const App = {
         // caller runs switchTab('home') straight after this, which empties
         // the nav stack, and the episode page must land on top of it.
         setTimeout(() => this._maybeOpenPendingEpisode(), 0);
+        this._paintDoze();   // the sleep timer's last stop, from before the page was reloaded
     },
 
     // The status bar is painted in theme-color (status-bar-style "default"), so it
@@ -1379,7 +1421,7 @@ const App = {
     applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
         const meta = document.querySelector('meta[name="theme-color"]');
-        if (meta) meta.setAttribute('content', theme === 'light' ? '#e8e6f0' : '#1a1a2e');
+        if (meta) meta.setAttribute('content', theme === 'light' ? '#f4f0e9' : '#0d0f13');
     },
 
     logout() {
@@ -1389,6 +1431,7 @@ const App = {
         const savedUser = localStorage.getItem('pholia_username');
         ABS.clearCredentials();
         this._clearPersistedTabs();
+        this._listenForget();
         this.hideSettings();
         document.getElementById('main-screen').classList.remove('active');
         document.getElementById('login-screen').classList.add('active');
@@ -1415,38 +1458,33 @@ const App = {
         const sel = document.getElementById('library-select');
         const container = document.getElementById('library-selector');
         sel.innerHTML = '';
-        if (this.libraries.length <= 1) {
-            container.classList.add('hidden');
-        } else {
-            container.classList.remove('hidden');
-            this.libraries.forEach(lib => {
-                const opt = document.createElement('option');
-                opt.value = lib.id; opt.textContent = lib.name;
-                sel.appendChild(opt);
-            });
-        }
+        // One library: its name is only a title. More: the menu (a native
+        // one, drawn over the title) lists them, the shim's views included.
+        container.classList.toggle('hidden', this.libraries.length <= 1);
+        this.libraries.forEach(lib => {
+            const opt = document.createElement('option');
+            opt.value = lib.id; opt.textContent = lib.name;
+            sel.appendChild(opt);
+        });
         const saved = localStorage.getItem('pholia_library');
         if (saved && this.libraries.find(l => l.id === saved)) {
             this.currentLibraryId = saved;
             sel.value = saved;
         } else if (this.libraries.length) {
             this.currentLibraryId = this.libraries[0].id;
-        }
+            sel.value = this.currentLibraryId;
+        } else this.currentLibraryId = null;
         this.updateMediaType();
     },
 
     updateMediaType() {
         const lib = this.libraries.find(l => l.id === this.currentLibraryId);
         this.currentMediaType = lib?.mediaType || 'book';
-        const isPodcast = this.currentMediaType === 'podcast';
-        // Show/hide tabs based on media type
-        document.querySelectorAll('[data-tab="series"], [data-tab="collections"], [data-tab="authors"]').forEach(el => {
-            el.style.display = isPodcast ? 'none' : '';
-        });
-        const latestTab = document.querySelector('[data-tab="latest"]');
-        if (latestTab) latestTab.style.display = isPodcast ? '' : 'none';
-        const playlistsTab = document.querySelector('[data-tab="playlists"]');
-        if (playlistsTab) playlistsTab.style.display = isPodcast ? '' : 'none';
+        const rows = this.LIB_ROWS[this.currentMediaType === 'podcast' ? 'podcast' : 'book'];
+        document.querySelectorAll('#lib-rows [data-row]').forEach(el => { el.hidden = !rows.includes(el.dataset.row); });
+        document.getElementById('lib-row-name').textContent = this.currentMediaType === 'podcast' ? 'Shows' : 'Books';
+        document.getElementById('lib-count').textContent = '';
+        this._syncChrome();
         this.checkAbbSupport();
     },
 
@@ -1473,7 +1511,6 @@ const App = {
     _abbRoot: null,
 
     async checkAbbSupport() {
-        const btn = document.getElementById('abb-btn');
         let ok = false;
         try {
             const s = await ABS.request('/api/admin/abb/settings');
@@ -1494,23 +1531,22 @@ const App = {
             // The torrent service grabs go through (TorBox or Real-Debrid,
             // ABS_shim 2026-11-26), named in every grab message.
             this._debrid = s?.debridName || 'Real-Debrid';
-            // A podcast library has no Add screen: its search finds podcasts
-            // (_dirSearchOn). The header icon is AudioBookBay's alone.
-            if (s && this.currentMediaType === 'podcast') {
-                ok = false;
-            } else if (s && (s.debrid || s.rdTokenSet) && s.canGrab !== false) {
+            if (s && (s.debrid || s.rdTokenSet) && s.canGrab !== false) {
                 const st = await ABS.request('/api/admin/storage/status');
-                const folders = (st?.folders || []).filter(f => f.provider === 'pcloud_oauth');
+                // Audiobooks go into a library of books, whichever library
+                // is showing (Listen shows them all).
+                const kind = (id) => this.libraries.find(l => l.id === id)?.mediaType;
+                const folders = (st?.folders || []).filter(f => f.provider === 'pcloud_oauth' && kind(f.libraryId) !== 'podcast');
                 const mine = folders.find(f => f.libraryId === this.currentLibraryId) || folders[0];
                 if (mine) { ok = true; this.abbFolderId = mine.id; this.abbLibraryId = mine.libraryId; }
             }
         } catch { this.isShim = false; this.shimFollows = false; this.shimCanSubscribe = false; this.shimPreview = false; this.shimListenAnalyse = false; /* not a shim, or no access */ }
         if (this.isShim) this._pushStart();
         this.abbAvailable = ok;
-        btn.classList.toggle('hidden', !ok);
+        this._syncChrome();
         // A podcast library's empty Library offers the search once the shim
         // says the caller may follow.
-        document.querySelectorAll('#content [data-find-podcasts]').forEach(el => el.classList.toggle('hidden', !this._dirSearchOn()));
+        document.querySelectorAll('#content [data-find-podcasts]').forEach(el => el.classList.toggle('hidden', !this._canFindPodcasts()));
         if (!ok && this.currentTab === 'add') this.switchTab('home');
     },
 
@@ -1546,11 +1582,6 @@ const App = {
     },
 
     showAdd() {
-        // Unreachable since 2026-10-18 (the icon is hidden there); a podcast
-        // library finds podcasts through its search.
-        if (this.currentMediaType === 'podcast') { this.switchTab(this._addReturnTab); this.showSearch(); return; }
-        document.getElementById('header-title').textContent = 'Add audiobook';
-        document.getElementById('back-btn').classList.remove('hidden');
         if (!this._abbRoot) {
             const root = document.createElement('div');
             root.className = 'abb-root';
@@ -1977,6 +2008,7 @@ const App = {
                 try { await Offline.deleteBook({ id: itemId, media: { tracks: [] } }); } catch { /* no offline copy */ }
                 close();
                 this._invalidateTabCache();
+                this._listenDrop(itemId);
                 this.switchTab(this.currentTab);
                 if (r && r.reason) alert(r.reason);
             } catch (e) {
@@ -2426,21 +2458,101 @@ const App = {
         } catch {}
     },
 
+    // ── Three tabs (Lamplight, 2026-12-24) ──
+    // Listen ('home'), Library and Search. Library's rows keep the internal
+    // tab names they had as tabs of their own ('library' is Books or Shows,
+    // then 'series', 'authors', 'collections', 'latest', 'playlists'), so
+    // everything keyed by tab (cache, scroll, Back) works as it did.
+    LIB_ROWS: { book: ['library', 'series', 'authors', 'collections'], podcast: ['latest', 'library', 'playlists'] },
+    _dockTab(tab) {
+        if (tab === 'home' || tab === 'search') return tab;
+        return tab === 'add' ? this._dockTab(this._addReturnTab === 'add' ? 'home' : this._addReturnTab) : 'library';
+    },
+    // Each library remembers its row on this phone.
+    _rowMap() { try { return JSON.parse(localStorage.getItem('pholia_lib_rows') || '{}') || {}; } catch { return {}; } },
+    _rowsHere() {
+        const rows = this.LIB_ROWS[this.currentMediaType === 'podcast' ? 'podcast' : 'book'];
+        return localStorage.getItem('pholia_hide_collections') === 'true' ? rows.filter(r => r !== 'collections') : rows;
+    },
+    openLibrary(row) {
+        const rows = this._rowsHere();
+        if (!rows.includes(row)) row = this._rowMap()[this.currentLibraryId];
+        this.switchTab(rows.includes(row) ? row : rows[0]);
+    },
+    // Library, at one library and one of its rows (Listen's "All latest").
+    openLibraryAt(libId, row) {
+        if (libId && libId !== this.currentLibraryId && this.libraries.some(l => l.id === libId)) {
+            this.currentLibraryId = libId;
+            try { localStorage.setItem('pholia_library', libId); } catch {}
+            document.getElementById('library-select').value = libId;
+            this.updateMediaType();
+        }
+        this.openLibrary(row);
+    },
+
+    // The frame around the content: which header, which rows, which tab is
+    // lit. Everything here follows from the tab and the nav stack.
+    _syncChrome() {
+        const tab = this.currentTab, page = this.navStack.length > 0;
+        const root = page ? 'page' : tab === 'home' ? 'listen' : tab === 'search' || tab === 'add' ? tab : 'library';
+        const ms = document.getElementById('main-screen');
+        ms.dataset.root = root;
+        const $ = (id) => document.getElementById(id);
+        $('back-btn').classList.toggle('hidden', !page && tab !== 'add');
+        const lib = this.libraries.find(l => l.id === this.currentLibraryId);
+        $('header-title').textContent = page ? this.navStack[this.navStack.length - 1].title
+            : { listen: 'Listen', search: 'Search', add: 'Add audiobook', library: lib?.name || 'Library' }[root];
+        this._syncEyebrow();
+        const dock = this._dockTab(tab);
+        document.querySelectorAll('.tab').forEach(t => {
+            t.classList.toggle('active', t.dataset.tab === dock);
+            if (t.dataset.tab === dock) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
+        });
+        document.querySelectorAll('#lib-rows [data-row]').forEach(b => {
+            const on = b.dataset.row === tab;
+            b.classList.toggle('on', on);
+            if (on) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+        });
+        // Add: on a server that has it; not in a podcast library, whose
+        // search finds podcasts instead.
+        $('abb-btn').classList.toggle('hidden', !this.abbAvailable || !(root === 'listen' || root === 'add' || (root === 'library' && this.currentMediaType !== 'podcast')));
+        $('abb-btn').classList.toggle('active', tab === 'add');
+        $('search-overlay').classList.toggle('hidden', root !== 'search');
+        if (!page) $('page-more').classList.add('hidden');
+        this._paintDoze();
+    },
+    _syncEyebrow() {
+        const el = document.getElementById('header-eyebrow');
+        const t = this.currentTab === 'home' && !this.navStack.length ? new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }) : '';
+        if (el.textContent !== t) el.textContent = t;
+    },
+
     switchTab(tab) {
         this.checkForSwUpdate();
+        // A row this library doesn't have (its kind, or Collections hidden).
+        if (this._dockTab(tab) === 'library' && tab !== 'add' && !this._rowsHere().includes(tab)) tab = this._rowsHere()[0];
         // Another tab, or a tab's root from a page pushed on it: a new page,
         // drawn from the top (setContent). Redrawing the tab on screen keeps
         // its scroll, as before.
         if (tab !== this.currentTab || this.navStack.length) this._pageChange = 0;
+        if (tab === 'search' && this.currentTab !== 'search') this._searchFrom = this.currentTab === 'add' ? 'home' : this.currentTab;
         this.currentTab = tab;
         this.navStack = [];
         this._searchReopen = null;
-        document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
-        document.getElementById('abb-btn').classList.toggle('active', tab === 'add');
-        document.getElementById('back-btn').classList.add('hidden');
+        this.closeMenu();
+        this._foldInlineSearch();
+        if (this.currentLibraryId && this._rowsHere().includes(tab)) {
+            const map = this._rowMap();
+            if (map[this.currentLibraryId] !== tab) {
+                map[this.currentLibraryId] = tab;
+                try { localStorage.setItem('pholia_lib_rows', JSON.stringify(map)); } catch {}
+            }
+        }
+        this._syncChrome();
 
         switch (tab) {
             case 'home': this.showHome(); break;
+            case 'search': this.showSearch(); break;
             case 'library': this.showLibrary(); break;
             case 'latest': this.showLatest(); break;
             case 'playlists': this.showPlaylists(); break;
@@ -2449,6 +2561,58 @@ const App = {
             case 'collections': this.showCollections(); break;
             case 'authors': this.showAuthors(); break;
         }
+    },
+
+    // ── Menus: a page's ⋯, a list's sort or filter, a row's long press ──
+    // One popover, under the button that opened it. `items`: {label, sub,
+    // on (a tick; undefined = a plain action), danger, disabled, act}.
+    _menu: null,
+    openMenu(anchor, items, title = '') {
+        const again = this._menu?.anchor === anchor;
+        this.closeMenu();
+        if (again || !items.length) return;
+        const scrim = document.createElement('div');
+        scrim.className = 'menu-scrim';
+        const box = document.createElement('div');
+        box.className = 'menu';
+        box.setAttribute('role', 'menu');
+        box.innerHTML = (title ? `<div class="menu-title">${esc(title)}</div>` : '') + items.map((it, i) =>
+            `<button type="button" role="${it.on === undefined ? 'menuitem' : 'menuitemradio'}"${it.on === undefined ? '' : ` aria-checked="${!!it.on}"`} data-i="${i}" class="${it.danger ? 'danger' : ''}"${it.disabled ? ' disabled' : ''}>`
+            + `<span>${esc(it.label)}${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</span>${it.on ? icon('check') : ''}</button>`).join('');
+        scrim.addEventListener('click', () => this.closeMenu());
+        box.addEventListener('click', (e) => {
+            const it = items[Number(e.target.closest('[data-i]')?.dataset.i)];
+            if (!it) return;
+            this.closeMenu();
+            it.act?.();
+        });
+        document.body.append(scrim, box);
+        const a = anchor.getBoundingClientRect(), h = box.offsetHeight, w = box.offsetWidth;
+        const below = a.bottom + 4 + h < window.innerHeight - 8;
+        box.style.top = Math.max(8, below ? a.bottom + 4 : a.top - h - 4) + 'px';
+        box.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, a.right - w)) + 'px';
+        this._menu = { anchor, scrim, box };
+        if (matchMedia('(hover: hover)').matches) box.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
+    },
+    closeMenu() {
+        if (!this._menu) return;
+        this._menu.scrim.remove();
+        this._menu.box.remove();
+        this._menu = null;
+    },
+    // A page's ⋯ lists the buttons the page keeps in its hidden
+    // [data-page-menu] box, as they are at that moment, and presses the one
+    // picked: each keeps its own handler, confirmation and permission check.
+    _pageMenuButtons() {
+        return [...document.querySelectorAll('#content [data-page-menu] button')].filter(b => !b.hidden && !b.classList.contains('hidden'));
+    },
+    _syncPageMenu() {
+        document.getElementById('page-more').classList.toggle('hidden', !this.navStack.length || !this._pageMenuButtons().length);
+    },
+    _openPageMenu(anchor) {
+        this.openMenu(anchor, this._pageMenuButtons().map(b => ({
+            label: b.textContent.trim(), sub: b.dataset.sub || '', danger: 'danger' in b.dataset, disabled: b.disabled, act: () => b.click(),
+        })));
     },
 
     // Any pushed view has somewhere to go back to: the tab it was opened
@@ -2473,8 +2637,8 @@ const App = {
         if (below) below.scroll = y; else this._rootScroll = { tab: this.currentTab, y };
         this._pageChange = 0;
         this.navStack.push({ title, render: render || null });
-        document.getElementById('header-title').textContent = title;
-        document.getElementById('back-btn').classList.toggle('hidden', this.navStack.length < 1);
+        this.closeMenu();
+        this._syncChrome();
     },
 
     // Retitle the level being shown (a detail view only learns its title
@@ -2499,18 +2663,20 @@ const App = {
             // own page included.
             const root = this._rootScroll;
             this._pageChange = top ? (top.scroll || 0) : (root?.tab === this.currentTab ? root.y : 0);
+            this.closeMenu();
             if (top && top.render) {
-                document.getElementById('header-title').textContent = top.title;
+                this._syncChrome();
                 this._navRestoring = true;
                 try { top.render(); } finally { this._navRestoring = false; }
             } else {
                 // Nothing below it: switchTab redraws the tab and clears the stack.
                 this.switchTab(this.currentTab);
             }
-            // Back out of what a search opened: the search again, as it was.
+            // Back out of what a pulled-down search opened: the search again,
+            // as it was. (The Search tab keeps its own results.)
             if (reopen && this.navStack.length <= reopen.depth) {
                 this._searchReopen = null;
-                this.showSearch(reopen.query);
+                this._reopenInlineSearch(reopen.query);
             } else if (reopen) {
                 this._searchReopen = reopen;
             }
@@ -2525,7 +2691,18 @@ const App = {
         content.innerHTML = html;
         this._placeNewPage(content);
         this._markShelves();
+        // A page whose own heading is its name: the header says it only once
+        // that heading has been scrolled away (style.css).
+        document.getElementById('main-screen').classList.toggle('own-title', !!content.querySelector('[data-own-title]'));
+        this._syncPageMenu();
+        this._paintScrolled(content);
         this.paintPlayingEpisode();
+    },
+    _paintScrolled(content) {
+        const on = content.scrollTop > 180;
+        if (on === this._isScrolled) return;
+        this._isScrolled = on;
+        document.getElementById('main-screen').classList.toggle('is-scrolled', on);
     },
 
     // The first paint after a navigation (pushNav, goBack, switchTab to
@@ -2597,6 +2774,7 @@ const App = {
         content.addEventListener('scroll', (e) => {
             if (e.target !== content) return;
             this._scrolledAt = Date.now();
+            this._paintScrolled(content);
             // The safety net: a page scrolled more than a screen past its end
             // can only be a glide carried in from a longer one (a rubber-band
             // overshoot is a fraction of that). Stop it and show the end.
@@ -2648,6 +2826,7 @@ const App = {
     _tabCache: {},
     _tabRevalidating: {},
     _invalidateTabCache(tab) {
+        if (!tab || tab === 'home') this._listenStale();
         if (!tab) { this._tabCache = {}; this._clearPersistedTabs(); return; }
         for (const k of Object.keys(this._tabCache)) {
             if (k.startsWith(tab + '|')) delete this._tabCache[k];
@@ -2655,13 +2834,14 @@ const App = {
         this._clearPersistedTabs(tab);
     },
 
-    // The home tab's last render also lives in localStorage (2026-09-20), so
-    // a cold launch paints the shelves before /personalized answers and the
-    // usual revalidate catches up behind it. Home and Library: the launch
-    // tab and the one first tap always went to, a network round trip each.
-    // Keyed by server + user + library so another account's shelves can
-    // never show, and cleared with the in-memory cache and on logout.
-    PERSIST_TABS: ['home', 'library'],
+    // A tab's last render also lives in localStorage (2026-09-20), so the
+    // first tap on it after a cold launch paints before the server answers
+    // and the usual revalidate catches up behind it. Library's two first
+    // rows: a network round trip each. (Listen keeps its data instead, one
+    // copy per library: _listenLoad.) Keyed by server + user + library so
+    // another account's shelves can never show, and cleared with the
+    // in-memory cache and on logout.
+    PERSIST_TABS: ['library', 'latest'],
     // The build hash is part of the key: a persisted render is markup, and
     // after an update it must not paint under CSS written for new markup.
     _persistKey(key) { return `pholia_tab:${document.getElementById('build-version')?.textContent?.trim() || 'dev'}|${ABS.serverUrl}|${localStorage.getItem('pholia_username') || ''}|${key}`; },
@@ -2691,25 +2871,26 @@ const App = {
     // the other the next time it's opened. Until 2026-12-23 nothing did this
     // when an episode ended, so it stayed in Continue Listening.
     _refreshPlayedTabs() {
-        for (const [k, v] of Object.entries(this._tabCache)) if (/^(home|latest)\|/.test(k)) v.ts = 0;
+        this._listenStale();
+        for (const [k, v] of Object.entries(this._tabCache)) if (k.startsWith('latest|')) v.ts = 0;
         this._refreshStaleTab();
     },
     // Redraw the tab on screen if its last fetch is old: also run on coming
     // back to the app, which used to show whatever was there when it left.
     _refreshStaleTab() {
         const tab = this.currentTab;
-        if (tab !== 'home' && tab !== 'latest') return;
+        if (tab === 'home') { if (!this._offlineMode) this._refreshListen(); return; }
+        if (tab !== 'latest') return;
         const key = this._tabKey(tab), last = this._tabLast;
         if (last?.key !== key || !this._tabStillActive(key) || this._offlineMode) return;
         if (Date.now() - (this._tabCache[key]?.ts || 0) <= this.TAB_CACHE_FRESH_MS) return;
-        // Search results sit in #content in place of the tab.
-        if (document.getElementById('inline-search').offsetHeight > 0) return;
         this._refreshTab(key, last.produce, last.bind);
     },
 
     _tabKey(tab) { return `${tab}|${this.currentLibraryId}`; },
     _tabStillActive(key) {
-        return this.navStack.length === 0 && key === this._tabKey(this.currentTab);
+        // A pulled-down search has its results in the tab's place.
+        return this.navStack.length === 0 && !this._inlineSearching && key === this._tabKey(this.currentTab);
     },
 
     // produce: async () => string | { html, bindData? }
@@ -2723,6 +2904,7 @@ const App = {
     TAB_CACHE_FRESH_MS: 30000,
 
     async _renderTab(tab, produce, bind) {
+        if (!this.libraries.length && this._libsLoaded) { this.setContent(this._noLibrariesHtml()); return; }
         const key = this._tabKey(tab);
         this._tabLast = { key, produce, bind };
         const cached = this._tabCache[key];
@@ -2742,7 +2924,6 @@ const App = {
             this.setContent(persisted.html);
             bind?.(undefined);
             this._tabCache[key] = { html: persisted.html, bindData: undefined, ts: 0 };
-            if (key.startsWith('home|')) this._launchMark('home-cached');
             this._refreshTab(key, produce, bind);
             return;
         }
@@ -2750,17 +2931,21 @@ const App = {
         try {
             const out = this._normalizeProduce(await produce());
             this._tabCache[key] = { ...out, ts: Date.now() };
-            this._persistTab(key, out.html);
+            this._persistTab(key, out.persist || out.html);
             if (this._tabStillActive(key)) {
                 this.setContent(out.html);
                 bind?.(out.bindData);
-                if (key.startsWith('home|')) this._launchMark('home');
             }
         } catch (e) {
             if (this._tabStillActive(key)) {
-                this.setContent(`<div class="loading">Error: ${esc(e.message)}</div>`);
+                this._tabError(e, () => this._renderTab(tab, produce, bind));
             }
         }
+    },
+    // A tab that has nothing to show because its fetch failed.
+    _tabError(e, again) {
+        this.setContent(`<div class="empty-state stacked"><b>${!navigator.onLine ? "You're offline" : e.isNetwork ? "Can't reach the server" : "Couldn't load this"}</b><span>${esc(e.isNetwork ? 'What is saved on this phone is under Downloads.' : e.message)}</span><button class="text-btn" data-again>Try again</button></div>`);
+        document.querySelector('#content [data-again]')?.addEventListener('click', again);
     },
 
     async _refreshTab(key, produce, bind) {
@@ -2771,7 +2956,7 @@ const App = {
             const out = this._normalizeProduce(await produce());
             const prev = this._tabCache[key]?.html;
             this._tabCache[key] = { ...out, ts: asked };
-            this._persistTab(key, out.html);
+            this._persistTab(key, out.persist || out.html);
             if (this._tabStillActive(key) && prev !== out.html) {
                 if (this._patchProgressInPlace(prev, out.html)) {
                     // Only progress bars moved: the tab keeps its DOM, its
@@ -2782,7 +2967,6 @@ const App = {
                     bind?.(out.bindData);
                 }
             }
-            if (key.startsWith('home|')) this._launchMark('home');
         } catch { /* keep cached render on background failure */ }
         finally { this._tabRevalidating[key] = false; }
     },
@@ -2828,128 +3012,503 @@ const App = {
         return true;
     },
 
-    async showHome() {
-        document.getElementById('header-title').textContent = 'Home';
-        if (!this.currentLibraryId) { this.showLoading(); return; }
-        const targetLib = this.currentLibraryId;
-        return this._renderTab('home', async () => {
-            // Start the offline-cache scan alongside /personalized, but the
-            // paint waits only for the server. On a cold launch the scan is
-            // the slowest thing on the page (3.4–4.9 s on an iPhone against
-            // ~1 s for the server, 2026-09-20), so the Downloaded row is
-            // painted from the previous session's answer and
-            // _settleHomeOffline corrects it when the scan lands. Once a
-            // scan has completed in this page load it is the truth: fresh
-            // answers cost nothing (memoised) and a re-scan after a
-            // download/delete is waited for, because that row is exactly
-            // what the user came back to look at.
-            const personalizedP = ABS.request(`/api/libraries/${targetLib}/personalized`);
-            const scanP = Offline.fullyDownloaded();
-            const sections = await personalizedP;
-            this._launchMark('personalized');
-            if (targetLib !== this.currentLibraryId) throw new Error('library switched');
-            let downloadedItems;
-            const known = Offline.fullyDownloadedKnown();
-            if (known && known.sameVersion) {
-                downloadedItems = known.items;
-            } else if (known) {
-                downloadedItems = await scanP;
-                this._launchMark('scan');
-            } else {
-                downloadedItems = null;  // cold: the row below is last session's
-            }
-            let html = '';
-            for (const section of sections) {
-                if (!section.entities?.length) continue;
-                // Put in after the cards: every one may be left out below, and
-                // a title over an empty shelf says nothing.
-                const shelfAt = html.length;
-                for (const entity of section.entities) {
-                    const isEpisode = section.type === 'episode';
-                    const itemId = entity.id || entity.libraryItemId;
-                    const ep = entity.recentEpisode;
-                    // Finished here a moment ago: the server may not have
-                    // heard yet (offline, or the write still on its way).
-                    if (ep && section.id === 'continue-listening' && this._playedHere?.has(ep.id)) continue;
-                    const meta = entity.media?.metadata || entity.metadata || {};
-                    // Series/author entities use entity.name, not meta.title.
-                    let title, subtitle;
-                    if (isEpisode && ep) {
-                        title = ep.title; subtitle = meta.title || '';
-                    } else if (section.type === 'series') {
-                        title = entity.name || 'Unknown';
-                        subtitle = entity.numBooks != null
-                            ? `${entity.numBooks} book${entity.numBooks === 1 ? '' : 's'}`
-                            : (entity.books?.length ? `${entity.books.length} books` : '');
-                    } else if (section.type === 'authors') {
-                        title = entity.name || 'Unknown';
-                        subtitle = entity.numBooks != null
-                            ? `${entity.numBooks} book${entity.numBooks === 1 ? '' : 's'}`
-                            : '';
-                    } else {
-                        title = meta.title || entity.title || 'Unknown';
-                        // A podcast's metadata says `author`, a book's `authorName`.
-                        subtitle = meta.authorName || meta.author || '';
-                    }
-                    const progress = entity.mediaProgress?.progress || entity.progress?.progress || 0;
-                    const episodeId = isEpisode && ep ? ep.id : '';
-                    // /personalized returns different shapes per section.type:
-                    //   book/episode \u2192 entity.id is a library item id \u2192 coverUrl
-                    //   series       \u2192 entity is a series; cover comes from its first book
-                    //   authors      \u2192 entity is an author; image is at /api/authors/:id/image
-                    // Using coverUrl(entity.id) blindly produces 404s for the
-                    // non-book sections.
-                    let coverSrc = '';
-                    if (section.type === 'series') {
-                        const bookId = entity.books?.[0]?.id;
-                        if (bookId) coverSrc = ABS.coverUrl(bookId);
-                        // Cache books so the click handler can show the
-                        // detail view without re-fetching the series list.
-                        this._seriesCache[entity.id] = entity.books || [];
-                    } else if (section.type === 'authors') {
-                        coverSrc = ABS.authorImageUrl(entity.id);
-                    } else if (itemId) {
-                        coverSrc = ABS.coverUrl(itemId);
-                    }
-                    const titleAttr = ` data-title="${esc(entity.name || title)}"`;
-                    // Continue Listening: a tap resumes playback (the play
-                    // overlay is small; the whole tile is the obvious target).
-                    const resumeAttr = section.id === 'continue-listening' && section.type === 'book' ? ' data-resume="1"' : '';
-                    html += `<div class="card" data-id="${itemId}" data-type="${section.type}"${titleAttr}${resumeAttr}${episodeId ? ` data-episode-id="${episodeId}"` : ''}>`;
-                    html += '<div class="cover-box">';
-                    if (section.type === 'book') html += this._seqBadge(meta);
-                    if (coverSrc) {
-                        html += `<img src="${coverSrc}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">`;
-                    }
-                    html += `<button class="play-overlay" data-play-id="${itemId}"${episodeId ? ` data-play-episode="${episodeId}"` : ''}>\u25B6</button>`;
-                    html += '</div>';
-                    html += `<div class="card-title">${esc(title)}</div>`;
-                    html += `<div class="card-sub">${esc(subtitle)}</div>`;
-                    html += this._progressBarHtml('card', progress);
-                    html += '</div>';
-                }
-                if (html.length > shelfAt) {
-                    html = html.slice(0, shelfAt) + `<div class="section-title">${esc(section.label)}</div><div class="h-scroll">`
-                        + html.slice(shelfAt) + '</div>';
-                }
-            }
-            const rowItems = downloadedItems || this._loadKnownOffline();
-            if (!html && !rowItems.length) html = '<div class="empty-state">No items yet</div>';
-            return { html: this._homeHtml(rowItems, html), bindData: { items: downloadedItems, shelves: html } };
-        }, (bindData) => {
-            this.bindCardClicks();
-            // No items when the row came from last session (or the persisted
-            // render): the tap handlers look the book up on tap instead.
-            this.bindOfflineCardClicks(bindData?.items || []);
-            this._settleHomeOffline(this._tabKey('home'));
+    // ── Listen ──
+    // One page for every library: the place you stopped (the "pick up"
+    // card), what else is on the go, what came out today, what was added.
+    //
+    // It keeps DATA per library (`_listen`), not markup: each library's
+    // /personalized, cut down to what the page shows, in memory and in
+    // localStorage. A cold launch draws from the stored copies at once; the
+    // libraries are then asked side by side and the page is redrawn as each
+    // answers, section by section, so a slow library holds nothing up and
+    // one that fails keeps its last known part of the page with a line that
+    // says so. A section whose markup didn't change is left alone (its
+    // scroll, a tap under way).
+    LISTEN_V: 1,
+    _listen: {},
+    _listenFull: new Map(),   // oid → {show, ep}: whole records, this launch's only
+    _realLibraries() {
+        // A shim "view" is a filter over a real library that is listed too:
+        // its folders say whose they are. The same books twice would be
+        // wrong here; Library's menu still offers the views.
+        const ids = new Set(this.libraries.map(l => l.id));
+        const real = this.libraries.filter(l => {
+            const f = l.folders || [];
+            return !(f.length && f.every(x => x.libraryId && x.libraryId !== l.id && ids.has(x.libraryId)));
         });
+        return real.length ? real : this.libraries;
+    },
+    _listenKey(libId) { return `pholia_listen:${ABS.serverUrl}|${localStorage.getItem('pholia_username') || ''}|${libId}`; },
+    _listenOf(libId) {
+        const key = this._listenKey(libId);
+        let d = this._listen[key];
+        if (!d) {
+            d = this._listen[key] = { data: null, ts: 0, busy: null, err: null };
+            try {
+                const v = JSON.parse(localStorage.getItem(key) || 'null');
+                if (v?.v === this.LISTEN_V && v.data) d.data = v.data;
+            } catch {}
+        }
+        return d;
+    },
+    _listenSave(libId) {
+        const d = this._listenOf(libId);
+        try { localStorage.setItem(this._listenKey(libId), JSON.stringify({ v: this.LISTEN_V, data: d.data })); } catch {}
+    },
+    _listenStale() { for (const d of Object.values(this._listen)) d.ts = 0; },
+    _listenForget() {
+        this._listen = {};
+        this._listenFull.clear();
+        try {
+            for (const k of Object.keys(localStorage)) if (k.startsWith('pholia_listen:') || k.startsWith('pholia_pick:')) localStorage.removeItem(k);
+        } catch {}
+    },
+    // Something was deleted or unfollowed here: gone from the page now, not
+    // when the server is next asked.
+    _listenDrop(itemId) {
+        for (const lib of this._realLibraries()) {
+            const d = this._listenOf(lib.id);
+            if (!d.data) continue;
+            const keep = (e) => e.id !== itemId;
+            d.data.go = d.data.go.filter(keep);
+            d.data.eps = d.data.eps.filter(keep);
+            for (const s of d.data.shelves) s.items = s.items.filter(e => e.a || e.sr || keep(e));
+            this._listenSave(lib.id);
+        }
     },
 
-    // The Downloaded row sits in its own box so the settle below can swap
-    // it without touching the shelves, their scroll positions or their
-    // click handlers.
-    _homeHtml(offlineItems, shelvesHtml) {
-        return `<div class="home-offline">${this.renderOfflineSection(offlineItems)}</div>${shelvesHtml}`;
+    // An episode cut down to what a row draws.
+    _slimEpisode(ep, withChapters) {
+        const n = ep.chapters?.length || 0;
+        return {
+            id: ep.id, title: ep.title, publishedAt: ep.publishedAt, duration: ep.duration || ep.audioFile?.duration || 0,
+            ...(ep.archiveState ? { archiveState: ep.archiveState } : {}), ...(ep.canArchive ? { canArchive: true } : {}),
+            ...(ep.videos?.length ? { videos: [{}] } : {}),
+            chapters: withChapters ? (ep.chapters || []).map(c => ({ start: c.start, end: c.end, title: c.title })) : n > 1 ? [{}, {}] : [],
+            ...(ep.analysis ? { analysis: { chaptersSource: ep.analysis.chaptersSource, ads: (ep.analysis.ads || []).map(a => ({ start: a.start, end: a.end, kind: a.kind, confidence: a.confidence })) } } : {}),
+            audioFile: { ino: ep.audioFile?.ino, storage: ep.audioFile?.storage },
+        };
+    },
+    _slimSections(sections, progress) {
+        const out = { go: [], eps: [], shelves: [] };
+        const progOf = (e, ep) => e.mediaProgress || e.progress || progress?.get(ep ? `${e.id}~${ep.id}` : e.id) || null;
+        const slimP = (p) => p ? { currentTime: p.currentTime || 0, progress: p.progress || 0, isFinished: !!p.isFinished, lastUpdate: p.lastUpdate || 0, duration: p.duration || 0 } : null;
+        for (const s of sections || []) {
+            const items = s.entities || [];
+            if (!items.length) continue;
+            const isEp = s.type === 'episode';
+            const remember = (e) => this._listenFull.set(`${e.id}~${e.recentEpisode.id}`, { show: { ...e, media: { ...(e.media || {}), episodes: [e.recentEpisode] } }, ep: e.recentEpisode });
+            if (s.id === 'continue-listening' || s.id === 'newest-episodes') {
+                const into = s.id === 'newest-episodes' ? out.eps : out.go;
+                for (const e of items) {
+                    const m = e.media?.metadata || {};
+                    const ep = isEp ? e.recentEpisode : null;
+                    if (isEp && !ep) continue;
+                    const p = slimP(progOf(e, ep));
+                    if (ep) {
+                        remember(e);
+                        into.push({ id: e.id, show: m.title || '', by: m.title || '', skip: e.media?.skip, ep: this._slimEpisode(ep, into === out.go), p });
+                    } else {
+                        into.push({ id: e.id, title: m.title || 'Unknown', by: m.authorName || '', dur: e.media?.duration || p?.duration || 0, p });
+                    }
+                }
+                continue;
+            }
+            const shelf = { id: s.id, type: s.type, label: s.label, items: [] };
+            for (const e of items) {
+                const m = e.media?.metadata || e.metadata || {};
+                const books = (n) => n == null ? '' : `${n} book${n === 1 ? '' : 's'}`;
+                if (s.type === 'series') {
+                    this._seriesCache[e.id] = e.books || [];
+                    shelf.items.push({ id: e.id, sr: 1, t: e.name || 'Unknown', s: books(e.numBooks ?? e.books?.length), c: e.books?.[0]?.id || '' });
+                } else if (s.type === 'authors') {
+                    shelf.items.push({ id: e.id, a: 1, t: e.name || 'Unknown', s: books(e.numBooks) });
+                } else {
+                    const ep = isEp ? e.recentEpisode : null;
+                    if (ep) remember(e);
+                    const p = progOf(e, ep);
+                    shelf.items.push({
+                        id: e.id, t: ep ? ep.title : m.title || e.title || 'Unknown', s: ep ? m.title || '' : m.authorName || m.author || '',
+                        ...(ep ? { e: ep.id } : {}), at: e.addedAt || 0, q: m.series?.[0]?.sequence != null ? { series: [{ sequence: m.series[0].sequence }] } : m.seriesName ? { seriesName: m.seriesName } : undefined,
+                        p: p?.isFinished ? 1 : p?.progress || 0,
+                    });
+                }
+            }
+            out.shelves.push(shelf);
+        }
+        return out;
+    },
+    // Stock ABS's shelves carry no progress: /api/me has all of it, asked
+    // for once however many libraries need it.
+    _meProgress() {
+        if (this._meP && Date.now() - this._mePAt < 10000) return this._meP;
+        this._mePAt = Date.now();
+        return this._meP = ABS.request('/api/me').then(me => {
+            const map = new Map();
+            for (const p of me?.mediaProgress || []) map.set(p.episodeId ? `${p.libraryItemId}~${p.episodeId}` : p.libraryItemId, p);
+            return map;
+        }).catch(() => { this._meP = null; return null; });
+    },
+    _fetchListen(lib) {
+        const d = this._listenOf(lib.id);
+        if (d.busy) return d.busy;
+        const asked = Date.now(), server = ABS.serverUrl;
+        // A server that never answers must not hold this library for good.
+        const signal = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(30000) : undefined;
+        d.busy = (async () => {
+            try {
+                const sections = await ABS.request(`/api/libraries/${lib.id}/personalized`, signal ? { signal } : {}) || [];
+                this._launchMark('personalized');
+                const has = sections.some(s => (s.entities || []).some(e => 'mediaProgress' in e));
+                const progress = has || this.isShim ? null : await this._meProgress();
+                if (server !== ABS.serverUrl || this._listen[this._listenKey(lib.id)] !== d) return;
+                d.data = this._slimSections(sections, progress);
+                d.err = null;
+                this._listenSave(lib.id);
+            } catch (e) { d.err = e; }
+            finally { d.ts = asked; d.busy = null; }
+        })().then(() => { if (this._listenOnScreen()) this._paintListen(); });
+        return d.busy;
+    },
+    _refreshListen(force) {
+        this._syncEyebrow();
+        const jobs = this._realLibraries().filter(l => force || this._listenOf(l.id).err || Date.now() - this._listenOf(l.id).ts > this.TAB_CACHE_FRESH_MS).map(l => this._fetchListen(l));
+        if (jobs.length) this._paintListen();
+        return Promise.all(jobs);
+    },
+    _listenOnScreen() { return this.currentTab === 'home' && !this.navStack.length && !this._inlineSearching && !document.getElementById('retry-connect'); },
+
+    showHome() {
+        this._listenHtml = {};   // before setContent: it ends in paintPlayingEpisode, which paints here
+        this.setContent('<div class="listen">' + this.LISTEN_SECS.map(s => `<section data-sec="${s}"></section>`).join('') + '</div>');
+        const root = document.querySelector('#content .listen');
+        root.addEventListener('click', (e) => this._listenTap(e));
+        this._paintListen();
+        if (this._realLibraries().some(l => this._listenOf(l.id).data)) this._launchMark('home-cached');
+        this._refreshListen().then(() => this._launchMark('home'));
+        // What is on the phone: last session's answer until the scan lands.
+        Offline.fullyDownloaded().then(items => {
+            this._launchMark('scan');
+            this._saveKnownOffline(items);
+            if (!root.isConnected) return;
+            this._paintListen();
+            this._settleRowsDownloaded(root, new Set(items.map(i => Offline.oid(i))));
+        }, () => {});
+    },
+
+    _noLibrariesHtml() { return '<div class="empty-state stacked"><b>No libraries yet</b><span>This account can see no library on the server. Whoever runs it can add one, or give you access.</span></div>'; },
+    LISTEN_SECS: ['note', 'pick', 'phone', 'go', 'today', 'added', 'more', 'wait'],
+    _paintListen() {
+        const root = this._listenOnScreen() ? document.querySelector('#content .listen') : null;
+        if (!root) return;
+        const parts = this._listenParts();
+        for (const sec of this.LISTEN_SECS) {
+            const html = parts[sec] || '';
+            if (this._listenHtml[sec] === html) continue;
+            this._listenHtml[sec] = html;
+            const el = root.querySelector(`[data-sec="${sec}"]`);
+            const x = [...el.querySelectorAll('.h-scroll')].map(s => s.scrollLeft);
+            el.innerHTML = html;
+            el.querySelectorAll('.h-scroll').forEach((s, i) => { if (x[i]) s.scrollLeft = x[i]; });
+            this.bindCardClicks(el);
+            if (sec === 'phone') this.bindOfflineCardClicks(Offline.fullyDownloadedKnown()?.items || []);
+            el.querySelectorAll('.episode-row').forEach(li => this._wireRowMenu(li, () => this._listenRow(li)));
+        }
+        this._markShelves();
+        this._placeNewPage(document.getElementById('content'));
+        this._paintDoze();
+        this.paintPlayingEpisode();
+    },
+
+    // What the page shows, from every library's data.
+    _listenParts() {
+        const libs = this._realLibraries();
+        const got = libs.map(l => ({ lib: l, d: this._listenOf(l.id) }));
+        const off = this._offlineMode || !navigator.onLine;
+        const out = {};
+        const waiting = got.filter(g => !g.d.data && (g.d.busy || !g.d.err));
+        const failed = off ? [] : got.filter(g => g.d.err && !g.d.busy);
+        const names = (a) => a.map(g => g.lib.name).join(', ');
+        const retry = '<button class="text-btn" data-do="retry">Try again</button>';
+        if (off) out.note = `<div class="listen-note"><span>${navigator.onLine ? "Can't reach the server" : "You're offline"}. What is saved on this phone still plays.</span>${retry}</div>`;
+        else if (failed.length) {
+            const all = failed.length === got.length;
+            const old = failed.some(g => g.d.data);
+            out.note = `<div class="listen-note"><span>${all ? "Can't reach the server" : `Couldn't load ${esc(names(failed))}`}${old ? '. Showing what was there last time' : ''}.</span>${retry}</div>`;
+        }
+        if (off) {
+            const items = Offline.fullyDownloadedKnown()?.items || this._loadKnownOffline();
+            out.phone = this.renderOfflineSection(items) || '<h3 class="sec">On this phone</h3><p class="sec-none">Nothing is saved on this phone yet. Save a book or an episode from its page and it plays with no signal.</p>';
+        }
+
+        // On the go, newest first, each thing once, nothing finished.
+        const seen = new Set(), go = [];
+        for (const { lib, d } of got) for (const e of d.data?.go || []) {
+            const oid = e.ep ? `${e.id}~${e.ep.id}` : e.id;
+            if (seen.has(oid) || e.p?.isFinished || e.p?.progress >= 1) continue;
+            if (this._playedHere?.has(e.ep ? e.ep.id : e.id)) continue;
+            seen.add(oid);
+            go.push({ ...e, oid, lib: lib.id });
+        }
+        go.sort((a, b) => (b.p?.lastUpdate || 0) - (a.p?.lastUpdate || 0));
+        const pick = this._listenPick(go);
+        this._pickOid = pick?.oid || null;
+        const rest = go.filter(e => e.oid !== pick?.oid);
+        const dl = this._dlIdsNow();
+
+        if (pick) out.pick = this._pickHtml(pick);
+        if (rest.length) {
+            const n = this._goAll ? rest.length : 4;
+            out.go = '<h3 class="sec">Also on the go</h3><ul class="rows">' + rest.slice(0, n).map(e => this._goRowHtml(e, dl)).join('') + '</ul>'
+                + (rest.length > 4 ? `<button class="text-btn rows-more" data-do="go-all">${this._goAll ? 'Show fewer' : `Show all ${rest.length}`}</button>` : '');
+        }
+
+        // Out today: unplayed, and not already in the rows above.
+        const pods = libs.filter(l => l.mediaType === 'podcast');
+        if (pods.length) {
+            const eps = [];
+            for (const { lib, d } of got) for (const e of d.data?.eps || []) {
+                const oid = `${e.id}~${e.ep.id}`;
+                if (seen.has(oid) || pick?.oid === oid || e.p?.isFinished || this._playedHere?.has(e.ep.id)) continue;
+                seen.add(oid);
+                eps.push({ ...e, oid, lib: lib.id });
+            }
+            eps.sort((a, b) => (b.ep.publishedAt || 0) - (a.ep.publishedAt || 0));
+            const midnight = new Date().setHours(0, 0, 0, 0);
+            const today = eps.filter(e => (e.ep.publishedAt || 0) >= midnight);
+            const show = today.length ? today.slice(0, 8) : eps.slice(0, 3);
+            const known = got.some(g => g.lib.mediaType === 'podcast' && g.d.data);
+            const all = `<button data-do="latest" data-lib="${esc((show[0]?.lib) || pods[0].id)}">All latest ›</button>`;
+            if (show.length) out.today = `<h3 class="sec">${today.length ? 'New today' : 'Latest episodes'}${all}</h3><ul class="rows">` + show.map(e => this._goRowHtml(e, dl, !today.length)).join('') + '</ul>';
+            else if (known) out.today = `<h3 class="sec">New today${all}</h3><p class="sec-none">Nothing unplayed. New episodes of the shows you follow turn up here.</p>`;
+        }
+
+        // Recently added, across the libraries; then the server's other
+        // shelves, as each library sends them.
+        const added = [], inAdded = new Set(), more = [];
+        for (const { lib, d } of got) for (const s of d.data?.shelves || []) {
+            if (s.id === 'recently-added') {
+                for (const e of s.items) if (!inAdded.has(e.id)) { inAdded.add(e.id); added.push({ ...e, type: s.type }); }
+            } else more.push({ ...s, lib });
+        }
+        added.sort((a, b) => (b.at || 0) - (a.at || 0));
+        if (added.length) out.added = `<h3 class="sec">Recently added</h3>${this._shelfHtml(added.slice(0, 24))}`;
+        const order = ['continue-series', 'listen-again', 'recent-series', 'discover', 'newest-authors'];
+        const rank = (s) => { const i = order.indexOf(s.id); return i < 0 ? order.length : i; };
+        more.sort((a, b) => rank(a) - rank(b));
+        out.more = more.map(s => {
+            const twice = more.filter(o => o.id === s.id).length > 1;
+            return `<h3 class="sec">${esc(s.label)}${twice ? `<small>${esc(s.lib.name)}</small>` : ''}</h3>` + this._shelfHtml(s.items.map(e => ({ ...e, type: s.type })), s.lib.id);
+        }).join('');
+
+        const any = got.some(g => g.d.data);
+        if (!libs.length) {
+            out.pick = this._libsLoaded ? this._noLibrariesHtml() : '<div class="loading">Loading</div>';
+        } else if (!pick) {
+            if (!any && waiting.length) out.pick = '<div class="loading">Loading</div>';
+            else if (any && !waiting.length) out.pick = '<div class="empty-state stacked pick-none"><b>Nothing on the go</b><span>Start a book or an episode and it waits for you here, at the place you stopped.</span><button class="play-btn-large" data-do="library">Open Library</button></div>';
+        }
+        if (any && waiting.length && !off) out.wait = `<div class="loading small">Loading ${esc(names(waiting))}</div>`;
+        return out;
+    },
+
+    // The one thing to pick up: what is in the player, else what the sleep
+    // timer stopped, else what was played last.
+    _listenPick(go) {
+        const it = Player.item, stop = Player.sleepStop();
+        const find = (id, epId) => go.find(e => e.id === id && (e.ep?.id || null) === (epId || null));
+        if (it) {
+            const oid = it.episodeId ? `${it.id}~${it.episodeId}` : it.id;
+            if (!this._playedHere?.has(it.episodeId || it.id)) {
+                const m = it.media?.metadata || {};
+                return { ...(find(it.id, it.episodeId) || {}), id: it.id, oid, live: true, title: m.title || '', by: m.authorName || '', epId: it.episodeId || null };
+            }
+        }
+        const from = (e) => ({ ...e, title: e.ep ? e.ep.title : e.title, epId: e.ep?.id || null });
+        if (stop) {
+            const e = find(stop.itemId, stop.episodeId);
+            const oid = stop.episodeId ? `${stop.itemId}~${stop.episodeId}` : stop.itemId;
+            const p = { ...(e?.p || {}), currentTime: stop.t };
+            return e ? { ...from(e), p } : { id: stop.itemId, oid, title: stop.title, by: '', epId: stop.episodeId || null, p };
+        }
+        return go[0] ? from(go[0]) : null;
+    },
+    // Where the pick is: the player's own position, or the server's, with
+    // the chapters of the item (fetched once, kept for the next launch).
+    _pickPlace(pick) {
+        if (pick.live && Player.item) return this._placeIn(Player.chapters, Player.getGlobalTime(), Player.getTotalDuration());
+        const ch = pick.ep?.chapters?.length > 1 && pick.ep.chapters[0].end ? pick.ep.chapters : this._pickChapters(pick);
+        const known = this._pickMeta?.oid === pick.oid ? this._pickMeta.dur : 0;
+        return this._placeIn(ch || [], pick.p?.currentTime || 0, pick.ep?.duration || pick.dur || pick.p?.duration || known || 0);
+    },
+    _pickChapters(pick) {
+        if (pick.epId) return [];
+        const key = `pholia_pick:${ABS.serverUrl}`;
+        if (this._pickMeta?.oid !== pick.oid) {
+            this._pickMeta = null;
+            try { const v = JSON.parse(localStorage.getItem(key) || 'null'); if (v?.oid === pick.oid) this._pickMeta = v; } catch {}
+        }
+        if (this._pickMeta || this._pickAsked === pick.oid) return this._pickMeta?.chapters || [];
+        this._pickAsked = pick.oid;
+        ABS.getItem(pick.id).then(item => {
+            this._pickMeta = { oid: pick.oid, dur: item.media?.duration || 0, chapters: (item.media?.chapters || []).map(c => ({ start: c.start, end: c.end, title: c.title })) };
+            try { localStorage.setItem(key, JSON.stringify(this._pickMeta)); } catch {}
+            this._paintListen();
+        }).catch(() => { this._pickAsked = null; });
+        return [];
+    },
+    // A position in a book or an episode, in words.
+    _placeIn(chapters, t, dur) {
+        const n = chapters?.length || 0;
+        let i = -1;
+        if (n > 1) { i = chapters.findIndex(c => t >= c.start && t < c.end); if (i < 0) i = t >= chapters[n - 1].start ? n - 1 : 0; }
+        const c = i >= 0 ? chapters[i] : null;
+        return {
+            i, n, t, dur, left: Math.max(0, dur - t), pct: dur > 0 ? Math.min(100, t / dur * 100) : 0,
+            name: c ? this._chapterName(c, i) : '', into: c ? Math.max(0, t - c.start) : t, chLeft: c ? Math.max(0, c.end - t) : 0,
+        };
+    },
+    // "Ch. 14 · The Two Prisoners"; a title that already has its number, or
+    // is only a number, isn't given a second one.
+    _chapterName(c, i, sep = ' · ') {
+        const t = (c.title || '').trim();
+        if (!t || /^(chapter|ch\.?|track|part)?\s*[\d.:-]*$/i.test(t)) return `Chapter ${i + 1}`;
+        return /^(chapter|ch\.|part|book)\s*[\divxlc]+\b|^\d+\s*[.:)-]/i.test(t) ? t : `Ch. ${i + 1}${sep}${t}`;
+    },
+    _pickWords(pick) {
+        const at = this._pickPlace(pick), started = at.t > 1;
+        const epi = !!pick.epId;
+        return {
+            pct: at.pct.toFixed(1) + '%',
+            ch: at.name,
+            left: at.i >= 0 ? `${fmtDur(at.chLeft)} left in chapter · ${fmtDur(at.left)} in ${epi ? 'episode' : 'book'}` : at.dur ? `${fmtDur(started ? at.left : at.dur)}${started ? ' left' : ''}` : '',
+            go: pick.live && Player.isPlaying ? 'Pause' : started ? 'Resume' : 'Play',
+            where: !started || (pick.live && Player.isPlaying) ? '' : at.i >= 0 ? `· ${formatTime(at.into)} into chapter ${at.i + 1}` : `· ${formatTime(at.t)} in`,
+        };
+    },
+    _pickHtml(pick) {
+        const stop = Player.sleepStop();
+        const dozed = stop && stop.itemId === pick.id && (stop.episodeId || null) === pick.epId;
+        const title = pick.title || pick.ep?.title || '';
+        const by = pick.epId ? pick.show || pick.by : pick.by;
+        let h = '<div class="pick">';
+        if (dozed) h += `<div class="pick-why">${icon('moonf')}<span>Stopped by the sleep timer at ${esc(new Date(stop.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}</span><button data-doze="x" aria-label="Dismiss">×</button></div>`;
+        h += `<div class="pick-main" data-do="open" role="button" tabindex="0"><img src="${ABS.coverUrl(pick.id)}" alt="" onerror="this.style.visibility='hidden'"><div class="pick-text">`
+            + `<h2>${esc(title)}</h2>${by ? `<p>${esc(by)}</p>` : ''}<p class="pick-ch" data-pk="ch"></p><p data-pk="left"></p></div></div>`
+            + '<div class="bar"><i data-pk="bar"></i></div>'
+            + `<button class="play-btn-large" data-do="play"><span class="pk-ic">${icon('play')}${icon('pause')}</span><b data-pk="go"></b><small data-pk="where"></small></button>`;
+        if (dozed) {
+            h += '<div class="pick-doze"><span>Dozed off?</span><button data-doze="300">−5 min</button><button data-doze="900">−15 min</button>'
+                + (stop.chapterStart != null ? '<button data-doze="chapter">Chapter start</button>' : '') + '</div>';
+        }
+        this._pickNow = pick;
+        return h + '</div>';
+    },
+    // The card's moving parts, on the player's tick (paintPlayingEpisode)
+    // and after every paint.
+    _paintPick() {
+        const card = this.currentTab === 'home' && !this.navStack.length ? document.querySelector('#content .pick') : null;
+        const it = Player.item, oid = it ? (it.episodeId ? `${it.id}~${it.episodeId}` : it.id) : null;
+        if (oid !== this._listenPlaying) {
+            // Something else is in the player: another card, and the server's
+            // positions are out of date.
+            this._listenPlaying = oid;
+            this._listenStale();
+            if (this._listenOnScreen() && document.querySelector('#content .listen')) { this._paintListen(); return; }
+        }
+        if (!card || !this._pickNow) return;
+        const w = this._pickWords(this._pickNow);
+        card.classList.toggle('is-on', w.go === 'Pause');
+        for (const k of ['ch', 'left', 'go', 'where']) {
+            const el = card.querySelector(`[data-pk="${k}"]`);
+            if (el.textContent !== w[k]) el.textContent = w[k];
+        }
+        const bar = card.querySelector('[data-pk="bar"]');
+        if (bar.style.width !== w.pct) bar.style.width = w.pct;
+    },
+    // Listen's card has the go-back buttons: the bar above the mini player
+    // would say it twice (_paintDoze).
+    _dozeOnCard() { return this._listenOnScreen() && !!document.querySelector('#content .pick-doze'); },
+    _dozeTap(how) { if (how === 'x') Player.clearSleepStop(); else this._dozeBack(how); },
+
+    // A row for something on the go or just out.
+    _goRowHtml(e, dl, date = false) {
+        if (e.ep) return this._episodeRowHtml(e.id, e.ep, e.p, { cover: true, show: e.show, dl, skip: e.skip, noDate: !date, compact: true });
+        const cur = e.p?.currentTime || 0, left = e.dur ? Math.max(0, e.dur - cur) : 0;
+        return this._bookRowHtml({ id: e.id, title: e.title, by: e.by, pct: e.dur ? cur / e.dur * 100 : (e.p?.progress || 0) * 100, left, dl: dl?.has(e.id) });
+    },
+    _bookRowHtml(b) {
+        const pct = Math.min(100, b.pct || 0).toFixed(1);
+        return `<li class="tracklist-item episode-row book-row compact${b.dl ? ' is-downloaded' : ''}" data-item-id="${esc(b.id)}" data-episode-id="" style="--p:${pct}">`
+            + '<div class="episode-main"><button class="tracklist-play episode-open" aria-label="Book details">'
+            + `<img class="ep-cover" src="${ABS.coverUrl(b.id)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">`
+            + `<span class="tracklist-title"><span class="episode-title">${esc(b.title)}</span><span class="text-muted ep-meta"><span class="ep-meta-in">${b.by ? `<span class="ep-bit">${esc(b.by)}</span>` : ''}<span class="ep-bit"><span class="ep-time">${b.left ? fmtDur(b.left) + ' left' : ''}</span></span>${b.dl ? this._DL_BADGE : ''}</span></span></span></button>`
+            + this._ringHtml(false) + '</div></li>';
+    },
+    // Progress and play in one: the ring is how far you are, the button
+    // plays (or pauses) it, a tick means played and plays it again.
+    _ringHtml(played) {
+        return `<button class="episode-playbtn" aria-label="${played ? 'Played. Play again' : 'Play'}">${icon('play', 'i-play')}${icon('pause', 'i-pause')}${icon('check', 'i-check')}</button>`;
+    },
+
+    // A shelf of covers from slim entries ({id, t, s, p, q, e, a, sr, c}).
+    _shelfHtml(items, libId = '') {
+        let h = '<div class="h-scroll">';
+        for (const e of items) {
+            const type = e.a ? 'authors' : e.sr ? 'series' : e.type;
+            const src = e.a ? ABS.authorImageUrl(e.id) : e.sr ? (e.c ? ABS.coverUrl(e.c) : '') : ABS.coverUrl(e.id);
+            h += `<div class="card${e.a ? ' is-author' : ''}" data-id="${esc(e.id)}" data-type="${esc(type)}" data-title="${esc(e.t)}"${libId ? ` data-lib="${esc(libId)}"` : ''}${e.e ? ` data-episode-id="${esc(e.e)}"` : ''}>`
+                + `<div class="cover-box">${type === 'book' && e.q ? this._seqBadge(e.q) : ''}${src ? `<img src="${src}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : ''}`
+                + `<button class="play-overlay" data-play-id="${esc(e.id)}"${e.e ? ` data-play-episode="${esc(e.e)}"` : ''} aria-label="Play">\u25B6</button></div>`
+                + `<div class="card-title">${esc(e.t)}</div><div class="card-sub">${esc(e.s || '')}</div>${this._progressBarHtml('card', e.p || 0)}</div>`;
+        }
+        return h + '</div>';
+    },
+
+    // One listener for the whole page: a section can be redrawn under it.
+    _listenTap(e) {
+        const doze = e.target.closest('[data-doze]');
+        if (doze) { this._dozeTap(doze.dataset.doze); return; }
+        const act = e.target.closest('[data-do]')?.dataset.do;
+        const pick = this._pickNow;
+        if (act === 'play' && pick) { this._playPick(pick); return; }
+        if (act === 'open' && pick) { if (pick.epId) this._openListenEpisode(pick.id, pick.epId); else this.showItem(pick.id); return; }
+        if (act === 'library') { this.openLibrary(); return; }
+        if (act === 'latest') { this.openLibraryAt(e.target.closest('[data-lib]').dataset.lib, 'latest'); return; }
+        if (act === 'go-all') { this._goAll = !this._goAll; this._paintListen(); return; }
+        if (act === 'retry') { if (this._offlineMode || !this.libraries.length) this.retryConnect(); this._refreshListen(true); return; }
+        const li = e.target.closest('.episode-row');
+        if (!li) return;
+        if (li._longPressed) { li._longPressed = false; return; }
+        const { itemId, episodeId } = li.dataset;
+        if (e.target.closest('.episode-playbtn')) this._listenRow(li).play();
+        else if (e.target.closest('.episode-open')) { if (episodeId) this._openListenEpisode(itemId, episodeId); else this.showItem(itemId); }
+    },
+    _openListenEpisode(itemId, episodeId) {
+        const full = this._listenFull.get(`${itemId}~${episodeId}`);
+        if (full) this.showEpisode(full.show, full.ep); else this.openEpisodeById(itemId, episodeId);
+    },
+    _playPick(pick) {
+        if (pick.live && Player.item) { if (Player.isPlaying) Player.pause(); else Player.play(); return; }
+        if (!pick.epId) { this.quickPlay(pick.id, false, true); return; }
+        const full = this._listenFull.get(pick.oid);
+        this.playEpisode(pick.id, pick.epId, full?.ep || null, full?.show || null);
+    },
+    // What a row on Listen is, for its buttons and its menu.
+    _listenRow(li) {
+        const { itemId, episodeId } = li.dataset;
+        const full = episodeId ? this._listenFull.get(`${itemId}~${episodeId}`) : null;
+        return {
+            itemId, episodeId, item: full?.show || null, ep: full?.ep || null,
+            play: () => {
+                if (episodeId) {
+                    if (this._isLoadedEpisode(itemId, episodeId) && Player.isPlaying) Player.pause();
+                    else this.playEpisode(itemId, episodeId, full?.ep || null, full?.show || null);
+                } else if (Player.item?.id === itemId && !Player.item.episodeId) {
+                    if (Player.isPlaying) Player.pause(); else Player.play();
+                } else this.quickPlay(itemId, false, true);
+            },
+        };
     },
 
     // Last session's Downloaded row, as much of each item as the row needs.
@@ -2968,45 +3527,9 @@ const App = {
         } catch {}
     },
 
-    // Runs after every home paint. Waits for the fully-downloaded scan (a
-    // memo hit when it has already run) and, if the row on screen shows a
-    // different set of books, replaces just that row and fixes the cached
-    // and persisted html so the next refresh still patches in place rather
-    // than repainting. Idempotent: two overlapping settles both read the
-    // live DOM, so the second finds nothing to do.
-    async _settleHomeOffline(key) {
-        let items;
-        try { items = await Offline.fullyDownloaded(); } catch { return; }
-        this._launchMark('scan');
-        this._saveKnownOffline(items);
-        if (!this._tabStillActive(key)) return;
-        const box = document.querySelector('#content .home-offline');
-        if (!box) return;
-        const entry = this._tabCache[key];
-        if (entry?.bindData && typeof entry.bindData === 'object') entry.bindData.items = items;
-        const live = [...box.querySelectorAll('.offline-card')].map(el => el.dataset.offlineId);
-        const shown = this._offlineForLibrary(items);
-        if (live.length === shown.length && live.every((id, i) => id === Offline.oid(shown[i]))) return;
-        box.innerHTML = this.renderOfflineSection(items);
-        this.bindOfflineCardClicks(items);
-        this._markShelves();
-        if (entry && typeof entry.bindData?.shelves === 'string') {
-            entry.html = this._homeHtml(items, entry.bindData.shelves);
-            this._persistTab(key, entry.html);
-        }
-    },
-
-    // A podcast library's Downloaded row shows its episodes, a book
-    // library's its books: one offline store holds both.
-    _offlineForLibrary(items) {
-        const pod = this.currentMediaType === 'podcast';
-        return items.filter(i => pod ? !!i.episodeId : !i.episodeId);
-    },
-
     renderOfflineSection(items) {
-        items = this._offlineForLibrary(items);
         if (!items.length) return '';
-        let html = `<div class="section-title">Downloaded</div><div class="h-scroll">`;
+        let html = `<h3 class="sec">On this phone</h3><div class="h-scroll">`;
         for (const item of items) {
             const meta = item.media?.metadata || {};
             const title = meta.title || 'Unknown';
@@ -3045,8 +3568,6 @@ const App = {
                 }
                 const item = await find(oid);
                 if (!item) return;
-                // A downloaded episode has no page of its own: a tap plays
-                // it, from the phone.
                 if (item.episodeId) this.playEpisode(item.id, item.episodeId);
                 else this.showBookDetail(item);
             });
@@ -3067,24 +3588,174 @@ const App = {
         });
     },
 
-    // ── Library ──
+    // ── Library: Books, or Shows ──
+    // Loaded a hundred at a time as you scroll (until 2026-12-24 a library
+    // stopped at its first 200). Recently added first; the choice is kept
+    // per kind of library on this phone.
+    LIB_PAGE: 100,
+    LIB_SORTS: { added: ['Recently added', 'addedAt', 1], title: ['Title', 'media.metadata.title', 0], author: ['Author', 'media.metadata.authorName', 0] },
+    _libData: {},
+    _libSort() {
+        const kind = this.currentMediaType === 'podcast' ? 'podcast' : 'book';
+        try { const v = localStorage.getItem(`pholia_lib_sort:${kind}`); if (this.LIB_SORTS[v]) return v; } catch {}
+        return kind === 'podcast' ? 'title' : 'added';
+    },
+    _slimItem(item, progress) {
+        const m = item.media?.metadata || {};
+        const p = item.mediaProgress || progress?.get(item.id) || null;
+        return {
+            id: item.id, addedAt: item.addedAt || 0, mediaProgress: p ? { progress: p.progress || 0, isFinished: !!p.isFinished } : null,
+            media: { metadata: { title: m.title, authorName: m.authorName || m.author, ...(m.series?.length ? { series: m.series } : { seriesName: m.seriesName }) } },
+        };
+    },
+    // One stretch of a library, `n` items or more, in the order asked for.
+    // Stock ABS sorts (its answer names the sort in `sortBy`). ABS_shim
+    // answers books oldest first whatever is asked: newest first is then
+    // read from the end, and by title or author everything is fetched and
+    // sorted here.
+    async _libFetch(libId, sort, n, prev = null) {
+        const [, by, desc] = this.LIB_SORTS[sort], size = this.LIB_PAGE;
+        const get = (page) => ABS.getLibraryItems(libId, page, size, by, !!desc);
+        const st = prev || { libId, sort, items: [], ids: new Set(), total: 0, next: 0, mode: null };
+        const progressP = prev?.progress || this._meProgress();
+        const add = (list, progress) => { for (const it of list) if (!st.ids.has(it.id)) { st.ids.add(it.id); st.items.push(this._slimItem(it, progress)); } };
+        const [first, progress] = await Promise.all([prev ? null : get(0), progressP]);
+        st.progress = progress;
+        if (first) {
+            const rows = first.results || [];
+            st.total = first.total ?? rows.length;
+            const pages = Math.ceil(st.total / size);
+            st.mode = first.sortBy || pages <= 1 ? 'asked' : sort === 'added' ? 'back' : 'all';
+            const sorted = () => this._sortItems(st.items, sort);
+            if (st.mode === 'asked') { add(rows, progress); if (!first.sortBy) sorted(); st.next = 1; }
+            else if (st.mode === 'back') { st.next = pages - 1; }
+            else {
+                add(rows, progress);
+                for (let i = 1; i < pages; i += 4) {
+                    const got = await Promise.all([0, 1, 2, 3].map(k => i + k).filter(k => k < pages).map(get));
+                    for (const g of got) add(g.results || [], progress);
+                }
+                sorted();
+                st.next = pages;
+            }
+        }
+        const more = () => st.mode === 'back' ? st.next >= 0 : st.next * size < st.total;
+        while (st.items.length < n && more()) {
+            const rows = (await get(st.next)).results || [];
+            add(st.mode === 'back' ? rows.slice().reverse() : rows, progress);
+            st.next += st.mode === 'back' ? -1 : 1;
+        }
+        st.done = !more();
+        return st;
+    },
+    _sortItems(items, sort) {
+        const key = sort === 'author' ? (i) => (i.media.metadata.authorName || '\uffff') + '\u0000' + (i.media.metadata.title || '') : (i) => (i.media.metadata.title || '').replace(/^(the|an?)\s+/i, '');
+        if (sort === 'added') return items.sort((a, b) => b.addedAt - a.addedAt);
+        const c = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+        const keyed = items.map(i => [key(i), i]).sort((a, b) => c.compare(a[0], b[0]));
+        keyed.forEach(([, i], n) => { items[n] = i; });
+        return items;
+    },
+    _libHtml(st, upTo = Infinity) {
+        const shown = st.items.slice(0, Math.min(upTo, st.shown || Infinity));
+        return `<button class="sortl" data-lib-sort><span>Sorted by <b>${this.LIB_SORTS[st.sort][0].toLowerCase()}</b></span>${icon('filter')}</button>`
+            + this.gridHtml(shown).replace('class="grid"', `class="grid${this._tallSlots(st.libId) ? ' tall' : ''}" data-lib-grid="${esc(st.libId)}" data-total="${st.total}"`)
+            + (shown.length < st.total ? '<div class="lib-more" data-lib-more></div>' : '');
+    },
+    // Tall covers want a tall place to stand; a library of square ones
+    // doesn't. Learned from the covers as they load (the load listener in
+    // init), and remembered so the next paint starts right.
+    _tallSlots(libId) { try { return (localStorage.getItem('pholia_tall') || '').split(',').includes(libId); } catch { return false; } },
+    _coverSeen(box, ar) {
+        const grid = ar < 0.85 ? box.closest('.grid[data-lib-grid]:not(.tall)') : null;
+        if (!grid) return;
+        grid.classList.add('tall');
+        try { localStorage.setItem('pholia_tall', [...new Set((localStorage.getItem('pholia_tall') || '').split(',').filter(Boolean)), grid.dataset.libGrid].slice(-30).join(',')); } catch {}
+    },
     async showLibrary() {
-        document.getElementById('header-title').textContent = 'Library';
+        const libId = this.currentLibraryId, sort = this._libSort(), key = `${libId}|${sort}`;
         return this._renderTab('library', async () => {
-            const data = await ABS.getLibraryItems(this.currentLibraryId, 0, 200);
-            if (this.currentMediaType !== 'podcast') return this.gridHtml(data.results);
-            if (data.results.length) return this.gridHtml(data.results);
+            const old = this._libData[key];
+            // A refresh brings back as much as was loaded, up to a point; the
+            // rest is kept when the start shows nothing moved.
+            const st = await this._libFetch(libId, sort, Math.min(Math.max(old?.items.length || 0, 1), 3 * this.LIB_PAGE));
+            if (old && old.total === st.total && old.items.length > st.items.length && st.items.every((it, i) => old.items[i]?.id === it.id)) {
+                st.items = st.items.concat(old.items.slice(st.items.length));
+                st.items.forEach(it => st.ids.add(it.id));
+                st.next = old.next; st.done = old.done;
+            }
+            st.shown = Math.max(this.LIB_PAGE, old?.shown || 0);
+            this._libData[key] = st;
+            if (st.total || this.currentMediaType !== 'podcast') {
+                if (!st.total) return '<div class="empty-state stacked"><b>No books yet</b><span>Books added to this library on the server turn up here.</span></div>';
+                return { html: this._libHtml(st), persist: this._libHtml(st, this.LIB_PAGE), bindData: st };
+            }
             // With personal lists the shim answers only the caller's shows, so
             // empty means "follows nothing yet", not "the server has none".
             // Podcasts are found with the search (the "+" Add screen went
             // 2026-10-18); the button shows where that search can follow.
             const none = this.shimFollows ? 'You don\'t follow any podcasts yet' : 'No podcasts yet';
-            return `<div class="empty-state">${none}<div><button class="text-btn${this._dirSearchOn() ? '' : ' hidden'}" data-find-podcasts>Find podcasts</button></div></div>`;
+            return `<div class="empty-state stacked"><b>${none}</b><span>Shows you follow stand here, and their new episodes under Latest.</span><button class="play-btn-large${this._canFindPodcasts() ? '' : ' hidden'}" data-find-podcasts>Find podcasts</button></div>`;
         }, () => {
             this.bindCardClicks();
-            document.querySelector('#content [data-find-podcasts]')?.classList.toggle('hidden', !this._dirSearchOn());
-            document.querySelector('#content [data-find-podcasts]')?.addEventListener('click', () => this.showSearch());
+            const content = document.getElementById('content');
+            const total = content.querySelector('[data-total]')?.dataset.total;
+            document.getElementById('lib-count').textContent = total ? Number(total).toLocaleString() : '';
+            content.querySelector('[data-lib-sort]')?.addEventListener('click', (e) => this._libSortMenu(e.currentTarget));
+            const find = content.querySelector('[data-find-podcasts]');
+            find?.classList.toggle('hidden', !this._canFindPodcasts());
+            find?.addEventListener('click', () => { this._searchScope = libId; this.switchTab('search'); this._focusSearch(); });
+            this._watchLibEnd(key);
         });
+    },
+    _libSortMenu(anchor) {
+        const now = this._libSort(), kind = this.currentMediaType === 'podcast' ? 'podcast' : 'book';
+        this.openMenu(anchor, Object.entries(this.LIB_SORTS).map(([k, [label]]) => ({
+            label, on: k === now, act: () => {
+                if (k === now) return;
+                try { localStorage.setItem(`pholia_lib_sort:${kind}`, k); } catch {}
+                this._invalidateTabCache('library');
+                this._pageChange = 0;
+                this.showLibrary();
+            },
+        })), 'Sort by');
+    },
+    // The end of the grid coming near draws the next hundred, fetching them
+    // when they aren't here yet.
+    _watchLibEnd(key) {
+        this._libEnd?.disconnect();
+        const end = document.querySelector('#content [data-lib-more]');
+        if (!end || typeof IntersectionObserver === 'undefined') return;
+        this._libEnd = new IntersectionObserver((es) => { if (es.some(e => e.isIntersecting)) this._libMore(key); }, { root: document.getElementById('content'), rootMargin: '1200px 0px' });
+        this._libEnd.observe(end);
+    },
+    async _libMore(key) {
+        const st = this._libData[key], end = document.querySelector('#content [data-lib-more]');
+        if (!st || !end || st.busy) return;
+        st.busy = true;
+        const from = Math.min(st.shown, st.items.length), want = from + this.LIB_PAGE;
+        try {
+            if (st.items.length < want && !st.done) await this._libFetch(st.libId, st.sort, want, st);
+        } catch {
+            st.busy = false;
+            if (end.isConnected) {
+                end.innerHTML = '<button class="text-btn">Couldn\'t load more. Try again</button>';
+                end.firstChild.onclick = () => { end.innerHTML = ''; this._libMore(key); };
+            }
+            return;
+        }
+        st.busy = false;
+        if (this._libData[key] !== st) { this._watchLibEnd(key); return; }
+        const next = st.items.slice(from, want);
+        st.shown = from + next.length;
+        const tab = `library|${st.libId}`;
+        if (this._tabCache[tab]) this._tabCache[tab].html = this._libHtml(st);
+        const grid = document.querySelector(`#content [data-lib-grid="${CSS.escape(st.libId)}"]`);
+        if (!end.isConnected || !grid) return;
+        grid.insertAdjacentHTML('beforeend', next.map(it => { const m = it.media.metadata, p = it.mediaProgress; return this.gridItemHtml(it.id, m.title, m.authorName, p?.progress || 0, m, !!p?.isFinished); }).join(''));
+        this.bindCardClicks(grid);
+        if (st.done && st.shown >= st.items.length) { this._libEnd?.disconnect(); end.remove(); }
+        else this._watchLibEnd(key);   // looks again: the end may still be in view
     },
 
     // ── Latest (podcasts) ──
@@ -3093,8 +3764,16 @@ const App = {
     _latestFilter() {
         try { return this.isShim && localStorage.getItem('pholia_latest_filter') === 'all' ? 'all' : 'unplayed'; } catch { return 'unplayed'; }
     },
+    // Today, Yesterday, Monday, then the date.
+    _dayName(ts) {
+        if (!ts) return 'No date';
+        const d = new Date(ts), n = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(ts).setHours(0, 0, 0, 0)) / 864e5);
+        if (n <= 0) return 'Today';
+        if (n === 1) return 'Yesterday';
+        if (n < 7) return d.toLocaleDateString(undefined, { weekday: 'long' });
+        return d.toLocaleDateString(undefined, { day: 'numeric', month: 'long', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
+    },
     async showLatest() {
-        document.getElementById('header-title').textContent = 'Latest';
         return this._renderTab('latest', async () => {
             // Downloads as last known; the bind step settles them.
             const dl = this._dlIdsNow();
@@ -3105,24 +3784,33 @@ const App = {
             ]);
             const episodes = (data.episodes || []).filter(e => all || !this._playedHere?.has(e.id));
             const head = this.isShim
-                ? '<div class="section-title episodes-head"><span>Newest episodes</span><span class="episodes-pickers"><select data-latest-filter aria-label="Show">'
-                    + [['unplayed', 'Unplayed'], ['all', 'All']].map(([v, l]) => `<option value="${v}"${v === filter ? ' selected' : ''}>${l}</option>`).join('')
-                    + '</select></span></div>'
-                : '';
-            if (!episodes.length) return { html: `${head}<div class="empty-state">${all ? 'No recent episodes' : 'Nothing unplayed'}</div>`, bindData: [] };
+                ? `<button class="sortl" data-latest-filter><span>Showing <b>${all ? 'all</b>, played ones dimmed' : 'unplayed</b>'}</span>${icon('filter')}</button>` : '';
+            if (!episodes.length) {
+                return { html: `${head}<div class="empty-state stacked">${all ? '<b>No episodes yet</b><span>New episodes of the shows you follow turn up here.</span>' : '<b>Nothing unplayed</b><span>You are all caught up. New episodes turn up here.</span>'}</div>`, bindData: [] };
+            }
             this._overlayProgress(progress, episodes);
             for (const ep of episodes) if (progress.has(ep.id)) ep.mediaProgress = progress.get(ep.id);
-            const html = head + '<ul class="tracklist">' + episodes.map(ep => this._episodeRowHtml(ep.libraryItemId, ep, ep.mediaProgress,
-                { cover: true, show: ep.podcast?.metadata?.title || '', dl })).join('') + '</ul>';
-            return { html, bindData: episodes };
+            let html = head + '<div data-latest>', day = null;
+            for (const ep of episodes) {
+                const d = this._dayName(ep.publishedAt);
+                if (d !== day) { html += `${day === null ? '' : '</ul>'}<h3 class="sec">${esc(d)}</h3><ul class="rows">`; day = d; }
+                html += this._episodeRowHtml(ep.libraryItemId, ep, ep.mediaProgress, { cover: true, show: ep.podcast?.metadata?.title || '', skip: ep.podcast?.skip, dl, noDate: true, compact: true });
+            }
+            return { html: html + '</ul></div>', bindData: episodes };
         }, (episodes) => {
             const content = document.getElementById('content');
-            content.querySelector('[data-latest-filter]')?.addEventListener('change', (e) => {
-                try { localStorage.setItem('pholia_latest_filter', e.target.value); } catch {}
-                this._invalidateTabCache('latest');
-                this.showLatest();
+            content.querySelector('[data-latest-filter]')?.addEventListener('click', (e) => {
+                const now = this._latestFilter();
+                this.openMenu(e.currentTarget, [['unplayed', 'Unplayed'], ['all', 'All, played ones dimmed']].map(([v, label]) => ({
+                    label, on: v === now, act: () => {
+                        if (v === now) return;
+                        try { localStorage.setItem('pholia_latest_filter', v); } catch {}
+                        this._invalidateTabCache('latest');
+                        this.showLatest();
+                    },
+                })), 'Show');
             });
-            const list = content.querySelector('.tracklist');
+            const list = content.querySelector('[data-latest]');
             if (!list) return;
             this._afterDownloadsScan(list, () => list.isConnected);
             // A cold-launch paint of last session's render comes without the
@@ -3134,6 +3822,7 @@ const App = {
                         if (this._isLoadedEpisode(li.dataset.itemId, li.dataset.episodeId) && Player.isPlaying) Player.pause();
                         else this.playEpisode(li.dataset.itemId, li.dataset.episodeId);
                     });
+                    this._wireRowMenu(li, () => ({ itemId: li.dataset.itemId, episodeId: li.dataset.episodeId }));
                 });
                 return;
             }
@@ -3161,7 +3850,6 @@ const App = {
     // #1477). Playing from a playlist queues the rest of it: when an episode
     // ends the next one starts (onEpisodeFinished).
     async showPlaylists() {
-        document.getElementById('header-title').textContent = 'Playlists';
         return this._renderTab('playlists', async () => {
             const data = await ABS.request(`/api/libraries/${this.currentLibraryId}/playlists`);
             const lists = data.results || [];
@@ -3273,7 +3961,7 @@ const App = {
         html += '</div>';
         html += items.length
             ? '<ul class="tracklist">' + items.map(i => this._episodeRowHtml(i.libraryItemId, i.episode, progress.get(i.episodeId),
-                { cover: true, show: i.libraryItem?.media?.metadata?.title || '', dl })).join('') + '</ul>'
+                { cover: true, show: i.libraryItem?.media?.metadata?.title || '', skip: i.libraryItem?.media?.skip, dl })).join('') + '</ul>'
             : `<div class="empty-state">${r ? 'Nothing matches right now.' : 'Empty. Add episodes with Playlist on their page.'}</div>`;
         html += '</div>';
         if (html === same) return html;
@@ -3440,9 +4128,10 @@ const App = {
 
     // An episode page's Playlist: ordinary playlists only (a smart
     // one's contents come from its rules), or a new one named on the spot.
-    async _addToPlaylistUi(box, itemId, ep) {
+    // `libId`: the show's library, which need not be the one Library is on.
+    async _addToPlaylistUi(box, itemId, ep, libId = this.currentLibraryId) {
         let lists = [];
-        try { lists = ((await ABS.request(`/api/libraries/${this.currentLibraryId}/playlists`)).results || []).filter(p => !p.rules); } catch {}
+        try { lists = ((await ABS.request(`/api/libraries/${libId}/playlists`)).results || []).filter(p => !p.rules); } catch {}
         const row = document.createElement('div');
         row.className = 'episode-actions';
         row.innerHTML = '<select data-pl-pick>' + lists.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')
@@ -3455,7 +4144,7 @@ const App = {
                 if (id === '__new') {
                     const name = prompt('Name for the new playlist');
                     if (!name || !name.trim()) return;
-                    const created = await ABS.request('/api/playlists', { method: 'POST', body: JSON.stringify({ libraryId: this.currentLibraryId, name: name.trim(), items: [{ libraryItemId: itemId, episodeId: ep.id }] }) });
+                    const created = await ABS.request('/api/playlists', { method: 'POST', body: JSON.stringify({ libraryId: libId, name: name.trim(), items: [{ libraryItemId: itemId, episodeId: ep.id }] }) });
                     id = created.id;
                 } else {
                     await ABS.request(`/api/playlists/${id}/item`, { method: 'POST', body: JSON.stringify({ libraryItemId: itemId, episodeId: ep.id }) });
@@ -3773,7 +4462,7 @@ const App = {
         this._refreshPlayedTabs();
         setTimeout(() => this._refreshPlayedTabs(), 5000);
         const next = this._nextQueued(item);
-        if (Player.sleepEndOfChapter || Player.sleepEndOfEpisode) Player.clearSleep();
+        if (Player.sleepEndOfChapter || Player.sleepEndOfEpisode) { Player._recordSleepStop(); Player.clearSleep(); }
         if (next) {
             const show = { id: next.libraryItemId, libraryId: next.libraryItem?.libraryId, media: next.libraryItem?.media || {} };
             this.playEpisode(next.libraryItemId, next.episodeId, next.episode, show,
@@ -3822,9 +4511,8 @@ const App = {
     _seriesCache: {},
 
     async showSeries() {
-        document.getElementById('header-title').textContent = 'Series';
         return this._renderTab('series', async () => {
-            const data = await ABS.request(`/api/libraries/${this.currentLibraryId}/series?limit=200&sort=name`);
+            const data = await ABS.request(`/api/libraries/${this.currentLibraryId}/series?limit=500&sort=name`);
             const series = data.results || [];
             const seriesCache = {};
             let html = '<div class="list-view">';
@@ -3839,6 +4527,7 @@ const App = {
                 html += '</div>';
             }
             html += '</div>';
+            if (!series.length) html = '<div class="empty-state stacked"><b>No series here</b><span>Books that say which series they belong to are gathered on this page.</span></div>';
             return { html, bindData: seriesCache };
         }, (seriesCache) => {
             // Re-prime the series-id → books map so detail clicks work without
@@ -3851,15 +4540,15 @@ const App = {
         });
     },
 
-    async showSeriesDetail(seriesId, seriesName) {
-        this.pushNav(seriesName, () => this.showSeriesDetail(seriesId, seriesName));
+    async showSeriesDetail(seriesId, seriesName, libId = null) {
+        this.pushNav(seriesName, () => this.showSeriesDetail(seriesId, seriesName, libId));
         let books = this._seriesCache[seriesId];
         if (!books) {
             // A home painted from its persisted copy has not primed the
             // series map yet: fetch the series list once, like the Series tab.
             this.showLoading();
             try {
-                const data = await ABS.request(`/api/libraries/${this.currentLibraryId}/series?limit=200&sort=name`);
+                const data = await ABS.request(`/api/libraries/${libId || this.currentLibraryId}/series?limit=500&sort=name`);
                 for (const s of (data.results || [])) this._seriesCache[s.id] = s.books || [];
             } catch {}
             if (this.navStack.length === 0) return;   // navigated away meanwhile
@@ -3870,7 +4559,6 @@ const App = {
 
     // ── Collections ──
     async showCollections() {
-        document.getElementById('header-title').textContent = 'Collections';
         return this._renderTab('collections', async () => {
             const data = await ABS.request(`/api/libraries/${this.currentLibraryId}/collections`);
             const collections = data.results || data.collections || data || [];
@@ -3910,7 +4598,6 @@ const App = {
 
     // ── Authors ──
     async showAuthors() {
-        document.getElementById('header-title').textContent = 'Authors';
         return this._renderTab('authors', async () => {
             const data = await ABS.request(`/api/libraries/${this.currentLibraryId}/authors`);
             const authors = data.authors || [];
@@ -3929,6 +4616,7 @@ const App = {
                 html += '</div>';
             }
             html += '</div>';
+            if (!authors.length) html = '<div class="empty-state">No authors yet</div>';
             return html;
         }, () => {
             document.querySelectorAll('.list-item[data-author-id]').forEach(el => {
@@ -4075,25 +4763,52 @@ const App = {
     // ── Search ──
     // query: reopening a search (Back from something it found), drawn at
     // once and without the keyboard.
-    showSearch(query) {
-        document.getElementById('search-overlay').classList.remove('hidden');
-        const input = document.getElementById('search-input');
-        input.placeholder = this._dirSearchOn() ? 'Search podcasts, or paste a feed URL' : 'Search...';
-        if (query) {
-            input.value = query;
-            input.parentElement.classList.toggle('has-value', true);
-            this.doSearch(query, null, { now: true });
-            return;
-        }
-        input.focus();
-        if (!input.value && this._dirSearchOn()) this._renderServerBrowse(document.getElementById('search-results'));
+    // Search is a tab. Its field and results (#search-overlay) are the tab's
+    // root and stay as they are while you look at something found, so Back
+    // returns to them. With more than one library it looks in all of them,
+    // or in the one picked from the row under the field.
+    _searchScope: 'all',
+    _searchFrom: 'home',
+    showSearch() {
+        this._paintSearchScope();
+        const el = document.getElementById('search-results');
+        if (!document.getElementById('search-input').value.trim() && !el.querySelector('.pod-find-row')) {
+            this.doSearch('', null);
+        } else if (this._searchY) el.scrollTop = this._searchY;
     },
-
-    hideSearch() {
-        document.getElementById('search-overlay').classList.add('hidden');
-        document.getElementById('search-input').value = '';
-        document.getElementById('search-input').dispatchEvent(new Event('input'));
+    _focusSearch() {
+        const input = document.getElementById('search-input');
+        input.focus();
+        if (input.value) input.select();
+    },
+    _leaveSearch() {
+        const input = document.getElementById('search-input');
+        input.value = '';
+        input.dispatchEvent(new Event('input'));
+        input.blur();
         document.getElementById('search-results').innerHTML = '';
+        const from = this._searchFrom;
+        if (this._dockTab(from) === 'library') this.openLibrary(from); else this.switchTab('home');
+    },
+    // The libraries a search asks: the tab's, by its scope; the pulled-down
+    // bar's, the library showing (on Listen, all of them).
+    _searchLibs(target) {
+        const real = this._realLibraries();
+        if (target) {
+            const here = this.currentTab === 'home' ? null : this.libraries.find(l => l.id === this.currentLibraryId);
+            return here ? [here] : real;
+        }
+        const one = this.libraries.find(l => l.id === this._searchScope);
+        return one ? [one] : real;
+    },
+    _paintSearchScope() {
+        const libs = this._realLibraries(), box = document.getElementById('search-scope');
+        const picked = this.libraries.find(l => l.id === this._searchScope);
+        if (!picked) this._searchScope = 'all';
+        const list = picked && !libs.includes(picked) ? [...libs, picked] : libs;   // a view, from its own "Find"
+        box.innerHTML = list.length < 2 ? '' : [{ id: 'all', name: 'All' }, ...list].map(l =>
+            `<button type="button" data-scope="${esc(l.id)}" class="${l.id === this._searchScope ? 'on' : ''}" aria-pressed="${l.id === this._searchScope}">${esc(l.name)}</button>`).join('');
+        document.getElementById('search-input').placeholder = this._dirLibIn(this._searchLibs(null)) ? 'Search, or paste a podcast feed' : 'Search';
     },
 
     // × inside a search field: visible only while there's text; clears the
@@ -4116,105 +4831,139 @@ const App = {
     async doSearch(query, target, opts = {}) {
         const resultsEl = target || document.getElementById('search-results');
         query = (query || '').trim();
-        const dir = this._dirSearchOn();
+        const libs = this._searchLibs(target);
+        const dir = this._dirLibIn(libs);
+        if (!target) this._searchY = 0;
         // Each search on an element gets a number; an answer for an older
         // one (slow network, or still typing) draws nothing.
         const token = resultsEl._searchToken = (resultsEl._searchToken || 0) + 1;
         if (!query || query.length < 2) {
-            if (dir && !target && !query && !document.getElementById('search-overlay').classList.contains('hidden')) this._renderServerBrowse(resultsEl);
-            else resultsEl.innerHTML = '';
+            if (dir && !target && !query) this._renderServerBrowse(resultsEl, dir);
+            else resultsEl.innerHTML = target ? '' : '<div class="pod-find-status text-muted">Books, shows, episodes, authors and series.</div>';
             return;
         }
-        try {
-            // A pasted feed URL is a show to open, not words to find: the
-            // directory half answers it with that feed. Searching the library
-            // for it found nothing at best, and on a shim from before
-            // 2026-10-21 failed with a 500 (D1's 50-byte LIKE limit) that
-            // replaced the whole answer, so the feed never appeared.
-            const data = /^https?:\/\//i.test(query) ? {} : await ABS.searchLibrary(this.currentLibraryId, query);
+        // A pasted feed URL is a show to open, not words to find: the
+        // directory half answers it with that feed. Searching the library
+        // for it found nothing at best, and on a shim from before
+        // 2026-10-21 failed with a 500 (D1's 50-byte LIKE limit) that
+        // replaced the whole answer, so the feed never appeared.
+        const isUrl = /^https?:\/\//i.test(query);
+        // Several libraries are asked side by side and drawn as they answer,
+        // in the libraries' own order; one that fails is named.
+        const answers = new Map(), failed = [];
+        let errored = null;
+        const draw = () => {
             if (resultsEl._searchToken !== token) return;
-            let html = '';
-            const books = data.book || data.libraryItems || [];
-            if (books.length) {
-                html += '<div class="section-title">Books</div><div class="grid">';
-                for (const b of books) {
-                    const item = b.libraryItem || b;
-                    const meta = item.media?.metadata || {};
-                    html += this.gridItemHtml(item.id, meta.title, meta.authorName, 0, meta);
-                }
-                html += '</div>';
+            const data = {};
+            for (const l of libs) for (const [k, v] of Object.entries(answers.get(l.id) || {})) if (Array.isArray(v)) data[k] = (data[k] || []).concat(v);
+            const waiting = libs.length - answers.size - failed.length;
+            if (!answers.size && !isUrl && errored && !waiting && !dir) {
+                resultsEl.innerHTML = `<div class="empty-state stacked"><b>Couldn't search</b><span>${esc(errored.isNetwork ? "The server can't be reached." : errored.message)}</span></div>`;
+                return;
             }
-            // A podcast library answers with shows and episodes instead.
-            const shows = data.podcast || [];
-            if (shows.length) {
-                html += '<div class="section-title">Podcasts</div><div class="grid">';
-                for (const p of shows) {
-                    const item = p.libraryItem || p;
-                    const meta = item.media?.metadata || {};
-                    html += this.gridItemHtml(item.id, meta.title, meta.author, 0, meta);
-                }
-                html += '</div>';
+            this._drawSearch(query, target, resultsEl, token, data, { ...opts, dir, waiting: waiting > 0, failed });
+        };
+        if (isUrl) { libs.forEach(l => answers.set(l.id, {})); draw(); return; }
+        await Promise.all(libs.map(async (l) => {
+            try { answers.set(l.id, await ABS.searchLibrary(l.id, query) || {}); }
+            catch (e) { errored = e; failed.push(l.name); }
+            draw();
+        }));
+    },
+    _drawSearch(query, target, resultsEl, token, data, opts) {
+        const dir = opts.dir;
+        let html = '';
+        const books = data.book || data.libraryItems || [];
+        if (books.length) {
+            html += '<div class="section-title">Books</div><div class="grid">';
+            for (const b of books) {
+                const item = b.libraryItem || b;
+                const meta = item.media?.metadata || {};
+                html += this.gridItemHtml(item.id, meta.title, meta.authorName, 0, meta);
             }
-            const episodeHits = (data.episodes || []).filter(e => e.libraryItem?.recentEpisode);
-            if (episodeHits.length) {
-                html += '<div class="section-title">Episodes</div><ul class="tracklist">';
-                for (const e of episodeHits) {
-                    const show = e.libraryItem;
-                    html += this._episodeRowHtml(show.id, show.recentEpisode, show.mediaProgress, { cover: true, show: show.media?.metadata?.title || '' });
-                }
-                html += '</ul>';
+            html += '</div>';
+        }
+        // A podcast library answers with shows and episodes instead.
+        const shows = data.podcast || [];
+        if (shows.length) {
+            html += '<div class="section-title">Podcasts</div><div class="grid">';
+            for (const p of shows) {
+                const item = p.libraryItem || p;
+                const meta = item.media?.metadata || {};
+                html += this.gridItemHtml(item.id, meta.title, meta.author, 0, meta);
             }
-            const authors = data.authors || [];
-            if (authors.length) {
-                html += '<div class="section-title">Authors</div><div class="list-view">';
-                for (const a of authors) {
-                    html += `<div class="list-item" data-author-id="${a.id}" data-author-name="${esc(a.name)}">`;
-                    html += `<div class="list-placeholder">${esc((a.name||'?')[0])}</div>`;
-                    html += `<div><div class="list-name">${esc(a.name)}</div></div></div>`;
-                }
-                html += '</div>';
+            html += '</div>';
+        }
+        const episodeHits = (data.episodes || []).filter(e => e.libraryItem?.recentEpisode);
+        if (episodeHits.length) {
+            html += '<div class="section-title">Episodes</div><ul class="tracklist">';
+            for (const e of episodeHits) {
+                const show = e.libraryItem;
+                html += this._episodeRowHtml(show.id, show.recentEpisode, show.mediaProgress, { cover: true, show: show.media?.metadata?.title || '', skip: show.media?.skip, compact: true });
             }
-            const series = data.series || [];
-            if (series.length) {
-                html += '<div class="section-title">Series</div><div class="list-view">';
-                for (const s of series) {
-                    const sr = s.series || s;
-                    html += `<div class="list-item" data-series-id="${sr.id}" data-series-name="${esc(sr.name)}">`;
-                    html += `<div class="list-placeholder">S</div>`;
-                    html += `<div><div class="list-name">${esc(sr.name)}</div></div></div>`;
-                }
-                html += '</div>';
+            html += '</ul>';
+        }
+        const authors = data.authors || [];
+        if (authors.length) {
+            html += '<div class="section-title">Authors</div><div class="list-view">';
+            for (const a of authors) {
+                html += `<div class="list-item" data-author-id="${a.id}" data-author-name="${esc(a.name)}">`;
+                html += `<div class="list-placeholder">${esc((a.name||'?')[0])}</div>`;
+                html += `<div><div class="list-name">${esc(a.name)}</div></div></div>`;
             }
-            // In a podcast library the directory's answer goes below (it
-            // says "No results" itself when there's nothing anywhere).
-            if (dir) html += '<div class="pod-dir" data-pod-dir></div>';
-            else if (!html) html = '<div class="empty-state">No results</div>';
-            resultsEl.innerHTML = html;
-            this.bindSearchClicks(resultsEl);
-            if (dir) this._podFindSection(query, resultsEl, token, data, opts);
-            resultsEl.querySelectorAll('.episode-row').forEach(li => {
-                const hit = episodeHits.find(e => e.libraryItem.recentEpisode.id === li.dataset.episodeId);
-                li.querySelector('.episode-playbtn').addEventListener('click', () => {
-                    this.hideSearch();
-                    this.playEpisode(li.dataset.itemId, li.dataset.episodeId, hit?.libraryItem.recentEpisode);
-                });
-                li.querySelector('.episode-open').addEventListener('click', () => {
-                    this._openFromSearch(() => {
-                        if (hit) this.showEpisode(hit.libraryItem, hit.libraryItem.recentEpisode);
-                        else this.openEpisodeById(li.dataset.itemId, li.dataset.episodeId);
-                    });
-                });
-                li.querySelector('[data-quick-archive]')?.addEventListener('click', async (e) => {
-                    const btn = e.currentTarget;
-                    btn.disabled = true; btn.classList.add('busy');
-                    const show = { id: hit.libraryItem.id, media: hit.libraryItem.media || {} };
-                    try { await this._archiveEpisode(show, hit.libraryItem.recentEpisode, li, new Map()); }
-                    catch (err) { btn.disabled = false; btn.classList.remove('busy'); alert('Archive failed: ' + err.message); }
+            html += '</div>';
+        }
+        const series = data.series || [];
+        if (series.length) {
+            html += '<div class="section-title">Series</div><div class="list-view">';
+            for (const s of series) {
+                const sr = s.series || s;
+                html += `<div class="list-item" data-series-id="${sr.id}" data-series-name="${esc(sr.name)}">`;
+                html += `<div class="list-placeholder">S</div>`;
+                html += `<div><div class="list-name">${esc(sr.name)}</div></div></div>`;
+            }
+            html += '</div>';
+        }
+        // Where podcasts are searched the directory's answer goes below
+        // (it says "No results" itself when there's nothing anywhere).
+        const nothing = !html;
+        if (opts.failed.length) html += `<div class="listen-note"><span>Couldn't search ${esc(opts.failed.join(', '))}.</span></div>`;
+        // What the directory found stays put while another library's
+        // answer is drawn above it.
+        const kept = resultsEl._dirToken === token ? resultsEl.querySelector('[data-pod-dir]') : null;
+        if (opts.waiting) html += '<div class="loading small">Searching</div>';
+        else if (nothing && !dir && !opts.failed.length) html = '<div class="empty-state">No results</div>';
+        if (dir) html += '<div class="pod-dir" data-pod-dir></div>';
+        resultsEl.innerHTML = html;
+        this.bindSearchClicks(resultsEl);
+        if (kept) resultsEl.querySelector('[data-pod-dir]').replaceWith(kept);
+        // Once every library has answered: it leaves out what they found.
+        if (dir && !opts.waiting && resultsEl._dirToken !== token) {
+            resultsEl._dirToken = token;
+            this._podFindSection(query, resultsEl, token, data, { ...opts, some: this._searchLibs(target).length > 1 });
+        }
+        resultsEl.querySelectorAll('.episode-row').forEach(li => {
+            const hit = episodeHits.find(e => e.libraryItem.recentEpisode.id === li.dataset.episodeId);
+            li.querySelector('.episode-playbtn').addEventListener('click', () => {
+                if (this._isLoadedEpisode(li.dataset.itemId, li.dataset.episodeId) && Player.isPlaying) Player.pause();
+                else this.playEpisode(li.dataset.itemId, li.dataset.episodeId, hit?.libraryItem.recentEpisode);
+            });
+            this._wireRowMenu(li, () => ({ itemId: li.dataset.itemId, episodeId: li.dataset.episodeId }));
+            li.querySelector('.episode-open').addEventListener('click', () => {
+                this._openFromSearch(() => {
+                    if (hit) this.showEpisode(hit.libraryItem, hit.libraryItem.recentEpisode);
+                    else this.openEpisodeById(li.dataset.itemId, li.dataset.episodeId);
                 });
             });
-        } catch (e) {
-            if (resultsEl._searchToken === token) resultsEl.innerHTML = `<div class="loading">Error: ${esc(e.message)}</div>`;
-        }
+            li.querySelector('[data-quick-archive]')?.addEventListener('click', async (e) => {
+                const btn = e.currentTarget;
+                btn.disabled = true; btn.classList.add('busy');
+                const show = { id: hit.libraryItem.id, media: hit.libraryItem.media || {} };
+                try { await this._archiveEpisode(show, hit.libraryItem.recentEpisode, li, new Map()); }
+                catch (err) { btn.disabled = false; btn.classList.remove('busy'); alert('Archive failed: ' + err.message); }
+            });
+        });
+        this.paintPlayingEpisode(resultsEl);
     },
 
     bindSearchClicks(container) {
@@ -4224,7 +4973,6 @@ const App = {
         container.querySelectorAll('.play-overlay').forEach(btn => {
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
-                this.hideSearch();
                 this.quickPlay(btn.dataset.playId);
             });
         });
@@ -4253,8 +5001,8 @@ const App = {
         let html = '<div class="grid">';
         for (const item of items) {
             const meta = item.media?.metadata || {};
-            const progress = item.mediaProgress?.progress || 0;
-            html += this.gridItemHtml(item.id, meta.title, meta.authorName || meta.author, progress, meta);
+            const p = item.mediaProgress;
+            html += this.gridItemHtml(item.id, meta.title, meta.authorName || meta.author, p?.progress || 0, meta, !!p?.isFinished);
         }
         html += '</div>';
         return html;
@@ -4264,18 +5012,19 @@ const App = {
         this.bindCardClicks();
     },
 
-    gridItemHtml(id, title, author, progress, meta) {
+    gridItemHtml(id, title, author, progress, meta, finished = false) {
         let html = `<div class="grid-item" data-id="${id}">`;
         html += '<div class="cover-box">';
         html += this._seqBadge(meta);
         html += `<img src="${ABS.coverUrl(id)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">`;
-        html += `<button class="play-overlay" data-play-id="${id}">\u25B6</button>`;
+        html += `<button class="play-overlay" data-play-id="${id}" aria-label="Play">\u25B6</button>`;
         html += '</div>';
-        html += this._progressBarHtml('item', progress);
         html += '<div class="item-info">';
         html += `<div class="item-title">${esc(title || 'Unknown')}</div>`;
         html += `<div class="item-subtitle">${esc(author || '')}</div>`;
-        html += '</div></div>';
+        html += '</div>';
+        html += finished ? `<div class="item-done">${icon('check')}Finished</div>` : this._progressBarHtml('item', progress);
+        html += '</div>';
         return html;
     },
 
@@ -4287,14 +5036,19 @@ const App = {
         });
     },
 
-    bindCardClicks() {
+    // `root`: only what is inside it (a section of Listen, the books just
+    // added to a grid); each card is bound once.
+    bindCardClicks(root = document.getElementById('content')) {
         this.markDownloadedCards();
-        document.querySelectorAll('.grid-item[data-id], .card[data-id]').forEach(el => {
+        root.querySelectorAll('.grid-item[data-id], .card[data-id]').forEach(el => {
+            if (el._bound) return;
+            el._bound = true;
             const type = el.dataset.type;
             // Long-press a book → "delete from pCloud?" (ABS_shim servers only).
             if (!el.dataset.episodeId && type !== 'series' && type !== 'authors') {
                 const title = () => el.dataset.title || el.querySelector('.card-title, .item-title')?.textContent;
-                const isShow = type === 'podcast' || this.currentMediaType === 'podcast';
+                // Listen's cards say what they are; a grid is one library's.
+                const isShow = type ? type === 'podcast' : this.currentMediaType === 'podcast';
                 // A show isn't a book. With personal lists, long-press takes
                 // it off the caller's own list, for any member (deleting it
                 // for everyone stays in /admin). On an older shim it
@@ -4311,26 +5065,26 @@ const App = {
             el.addEventListener('click', () => {
                 if (el._longPressed) { el._longPressed = false; return; }
                 if (type === 'series') {
-                    this.showSeriesDetail(el.dataset.id, el.dataset.title || 'Series');
+                    this.showSeriesDetail(el.dataset.id, el.dataset.title || 'Series', el.dataset.lib);
                 } else if (type === 'authors') {
                     this.showAuthorDetail(el.dataset.id, el.dataset.title || 'Author');
                 } else if (el.dataset.episodeId) {
-                    this.playEpisode(el.dataset.id, el.dataset.episodeId);
-                } else if (el.dataset.resume) {
-                    this.resumeFromShelf(el.dataset.id);
+                    this._openListenEpisode(el.dataset.id, el.dataset.episodeId);
                 } else {
                     this.showItem(el.dataset.id);
                 }
             });
         });
-        document.querySelectorAll('.play-overlay[data-play-id]').forEach(btn => {
+        root.querySelectorAll('.play-overlay[data-play-id]').forEach(btn => {
+            if (btn._bound) return;
+            btn._bound = true;
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
                 // Series/author tiles have no meaningful "play" action — the
                 // overlay's container click already routes to the detail view.
                 const card = btn.closest('.card,.grid-item');
                 if (card && (card.dataset.type === 'series' || card.dataset.type === 'authors')) {
-                    if (card.dataset.type === 'series') this.showSeriesDetail(card.dataset.id, card.dataset.title || 'Series');
+                    if (card.dataset.type === 'series') this.showSeriesDetail(card.dataset.id, card.dataset.title || 'Series', card.dataset.lib);
                     else this.showAuthorDetail(card.dataset.id, card.dataset.title || 'Author');
                     return;
                 }
@@ -4339,20 +5093,6 @@ const App = {
                 else this.quickPlay(btn.dataset.playId);
             });
         });
-    },
-
-    // A Continue Listening tile. This used to open the full-screen player
-    // and restart the book from its last synced position even when it was
-    // the book already playing, so a tap mid-chapter jumped backwards. Now
-    // the playing book is left alone, a paused one resumes, anything else
-    // starts — and you land on the book's page, not the player.
-    resumeFromShelf(itemId) {
-        if (Player.item?.id === itemId) {
-            if (Player.audio.paused) Player.play();
-        } else {
-            this.quickPlay(itemId, false, true);
-        }
-        this.showItem(itemId);
     },
 
     // The item a tap plays, for `oid` (Offline.oid: a book's id, or
@@ -4387,6 +5127,7 @@ const App = {
     // network item and the scan race (_itemForTap), and offline the scan
     // decides.
     async quickPlay(itemId, openPlayer = false, eagerSession = openPlayer) {
+        this._playedHere?.delete(itemId);   // played again: back on Listen
         const t0 = Date.now();
         Player._logMark('tap', 0);
         try {
@@ -4413,6 +5154,7 @@ const App = {
 
     // ── Item detail ──
     async showItem(itemId) {
+        this._podPanelFor = null;
         this.pushNav('Loading...', () => this.showItem(itemId));
         this.showLoading();
         try {
@@ -4470,62 +5212,62 @@ const App = {
         // an author or series page costs no fetch.
         this.setNavTop(meta.title || 'Unknown', () => this.showBookDetail(item));
 
-        let html = '<div class="detail-view">';
-        html += '<div class="detail-header">';
-        html += `<img class="detail-cover" src="${ABS.coverUrl(item.id)}" alt="" onerror="this.style.visibility='hidden'">`;
-        html += '<div class="detail-meta">';
-        html += `<h3>${esc(meta.title || 'Unknown')}</h3>`;
-        const authors = meta.authors || [];
-        if (authors.length) {
-            html += '<div class="author">';
-            html += authors.map(a =>
-                `<a href="#" class="author-link" data-author-id="${a.id}" data-author-name="${esc(a.name)}">${esc(a.name)}</a>`
-            ).join(', ');
-            html += '</div>';
-        } else if (meta.authorName) {
-            html += `<div class="author">${esc(meta.authorName)}</div>`;
-        }
-        if (meta.narratorName) html += `<div class="narrator">Narrated by ${esc(meta.narratorName)}</div>`;
-        html += `<div class="duration">${formatTime(duration)}`;
-        if (progress) html += ` &bull; ${Math.round(progress.progress * 100)}% complete`;
-        html += '</div>';
-        const fmt = this._formatLabel(item);
-        if (fmt) html += `<div class="format">${esc(fmt)}</div>`;
-        if (meta.description) html += `<div class="description">${esc(meta.description)}</div>`;
-        html += '</div></div>';
-
-        const btnText = currentTime > 0 ? `Resume from ${formatTime(currentTime)}` : 'Play';
-        html += `<button class="play-btn-large" id="detail-play">${btnText}</button>`;
         const finished = !!progress?.isFinished;
-        const finishedLabel = finished ? 'Mark as not started' : 'Mark as finished';
-        html += '<div class="detail-actions">';
-        html += `<button class="text-btn detail-finish-btn" id="detail-finish">${finishedLabel}</button>`;
-        if (this.shimCanDelete) html += `<button class="text-btn detail-delete-btn" id="detail-delete">Delete from pCloud…</button>`;
-        html += '</div>';
-        html += `<div id="offline-controls" class="offline-controls"></div>`;
+        const authors = meta.authors?.length ? meta.authors.map(a =>
+            `<a href="#" class="author-link" data-author-id="${a.id}" data-author-name="${esc(a.name)}">${esc(a.name)}</a>`).join(', ') : esc(meta.authorName || '');
+        const by = [meta.narratorName ? `Read by ${meta.narratorName}` : '', duration ? fmtDur(duration, true) : ''].filter(Boolean).join(' · ');
+        const act = (attrs, ic, label) => `<button type="button" class="act" ${attrs}>${icon(ic)}<span>${label}</span></button>`;
+        const n = chapters.length;
 
-        if (chapters.length) {
-            html += '<div class="section-title">Chapters</div><ul class="tracklist">';
-            for (let i = 0; i < chapters.length; i++) {
-                const ch = chapters[i];
-                const chDur = ch.end - ch.start;
-                const isActive = currentTime >= ch.start && (i === chapters.length - 1 || currentTime < chapters[i+1]?.start);
-                let chProgress = 0;
-                if (isActive && chDur > 0) chProgress = ((currentTime - ch.start) / chDur) * 100;
-                else if (currentTime > ch.end) chProgress = 100;
-                html += `<li class="tracklist-item ${isActive ? 'is-active' : ''}" data-index="${i}">`;
-                html += `<div class="tracklist-cache-fill"></div>`;
-                html += `<div class="tracklist-progress" style="width:${chProgress}%"></div>`;
-                html += `<button class="tracklist-play">`;
+        let html = '<div class="detail-view book-page" data-own-title>';
+        html += '<div class="hero">';
+        html += `<img class="detail-cover" src="${ABS.coverUrl(item.id)}" alt="Cover, tap to enlarge" onerror="this.style.visibility='hidden'">`;
+        html += `<h2>${esc(meta.title || 'Unknown')}</h2>`;
+        if (meta.subtitle) html += `<div class="hero-sub">${esc(meta.subtitle)}</div>`;
+        if (authors) html += `<div class="by">${authors}</div>`;
+        if (by) html += `<div class="meta">${esc(by)}</div>`;
+        // The whole book in chapters: a tick each, or as many as fit.
+        if (n > 1) html += `<div class="strip" data-bk="strip" aria-hidden="true">${'<i></i>'.repeat(Math.min(n, 58))}</div>`;
+        else html += '<div class="bar" data-bk="bar"><i></i></div>';
+        html += '<div class="stripl"><span data-bk="ch"></span><span data-bk="left"></span></div>';
+        html += `<button class="play-btn-large" id="detail-play"><span class="pk-ic">${icon('play')}${icon('pause')}</span><b data-bk="go"></b><small data-bk="where"></small></button>`;
+        html += '<div class="acts">' + (item.media?.audioFiles?.length ? act('id="detail-save"', 'save', 'Save') : '')
+            + act(`id="detail-finish"${finished ? ' aria-haspopup="menu"' : ''}`, 'check', finished ? 'Finished' : 'Mark finished') + act('id="detail-info" aria-expanded="false"', 'info', 'Details') + '</div>';
+        html += '<div id="offline-controls" class="offline-controls" role="status"></div></div>';
+        const facts = [['Series', meta.seriesName], ['Published', [meta.publisher, meta.publishedYear].filter(Boolean).join(', ')], ['Genre', (meta.genres || []).join(', ')],
+            ['Language', meta.language], ['Length', duration ? formatTime(duration) + (n ? ` · ${n} chapter${n === 1 ? '' : 's'}` : '') : ''], ['Files', this._formatLabel(item)]].filter(f => f[1]);
+        html += '<dl class="facts hidden" data-bk="facts">' + facts.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('') + '</dl>';
+        if (meta.description) html += `<div class="desc clamp" data-more><p>${esc(this._plainText(meta.description))}</p><button type="button" class="text-btn">More</button></div>`;
+        // The page's ⋯ (App._openPageMenu presses the button here).
+        html += '<div hidden data-page-menu>' + (this.shimCanDelete ? '<button id="detail-delete" data-danger>Delete from pCloud…</button>' : '') + '</div>';
+
+        if (n) {
+            html += '<h3 class="sec">Chapters<button type="button" data-bk="jump">Jump to current</button></h3><ul class="tracklist chapters">';
+            chapters.forEach((ch, i) => {
+                html += `<li class="tracklist-item" data-index="${i}">`;
+                html += '<div class="tracklist-cache-fill"></div><div class="tracklist-progress"></div>';
+                html += '<button class="tracklist-play">';
                 html += `<span class="tracklist-num">${i + 1}</span>`;
-                html += `<span class="tracklist-title">${esc(ch.title)}</span>`;
-                html += `<span class="tracklist-duration">${formatTime(chDur)}</span>`;
+                html += `<span class="tracklist-title">${esc(ch.title || `Chapter ${i + 1}`)}<small class="ch-now"></small></span>`;
+                html += `<span class="tracklist-duration">${formatTime(ch.end - ch.start)}</span>`;
                 html += '</button></li>';
-            }
+            });
             html += '</ul>';
         }
         html += '</div>';
+        this._bookPage = { id: item.id, chapters, duration, at: currentTime, finished, idx: -2, ticks: -1 };
         this.setContent(html);
+        this._paintBookPage(true);
+        this._wireMore(document.querySelector('#content [data-more]'));
+        document.getElementById('detail-info').addEventListener('click', (e) => {
+            const box = document.querySelector('#content [data-bk="facts"]');
+            const open = !box.classList.toggle('hidden');
+            e.currentTarget.classList.toggle('is-on', open);
+            e.currentTarget.setAttribute('aria-expanded', String(open));
+        });
+        document.querySelector('#content [data-bk="jump"]')?.addEventListener('click', () => {
+            document.querySelector('#content .tracklist-item.is-active')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        });
 
         document.querySelectorAll('.author-link').forEach(el => {
             el.addEventListener('click', (e) => {
@@ -4536,44 +5278,35 @@ const App = {
         this.renderOfflineControls(item);
         this.markCachedChapters(item);
         document.getElementById('detail-play').addEventListener('click', () => {
-            // The book that's already playing must not be restarted from its
-            // last synced position (that is behind the ear). Resume it if
-            // paused, otherwise the tap just opens the player.
-            if (Player.item?.id === item.id) {
-                if (Player.audio.paused) Player.play(); else this.openFullscreen();
+            // The book that's already in the player must not be restarted from
+            // its last synced position (that is behind the ear).
+            if (Player.item?.id === item.id && !Player.item.episodeId) {
+                if (Player.isPlaying) Player.pause(); else Player.play();
                 return;
             }
-            Player.startItem(item, currentTime > 0 ? currentTime : null);
-            setTimeout(() => {
-                const active = document.querySelector('.tracklist-item.is-active');
-                if (active) active.scrollIntoView({ block: 'center', behavior: 'smooth' });
-            }, 100);
+            this._playedHere?.delete(item.id);
+            // Finished: from the start again, not from its last second.
+            Player.startItem(item, finished ? 0 : currentTime > 0 ? currentTime : null);
         });
         document.getElementById('detail-delete')?.addEventListener('click', () => this.confirmDeleteItem(item.id, meta.title || 'this book', item));
         document.getElementById('detail-finish')?.addEventListener('click', async (e) => {
             const btn = e.currentTarget;
-            const wantFinished = !finished;
-            const dur = duration || 0;
-            // Marking finished pegs progress to 100% and currentTime to end.
-            // Marking not-started rewinds to 0 — that's what the user expects
-            // when they "restart" a book. ABS rejects PATCH bodies that omit
-            // currentTime/progress, so always send the full triple.
-            const body = wantFinished
-                ? { isFinished: true,  currentTime: dur, progress: 1 }
-                : { isFinished: false, currentTime: 0,   progress: 0 };
-            btn.disabled = true; btn.textContent = wantFinished ? 'Marking…' : 'Resetting…';
-            try {
-                await ABS.updateProgress(item.id, body);
-                // If it's the currently-playing item, reseat the playhead so
-                // the UI matches what just happened on the server.
-                if (Player.item?.id === item.id) {
-                    if (!wantFinished) Player.loadTime(0);
+            const mark = async (want) => {
+                btn.disabled = true;
+                try {
+                    await this._markBook(item.id, want, duration);
+                    // If it's the currently-playing item, reseat the playhead so
+                    // the UI matches what just happened on the server.
+                    if (Player.item?.id === item.id && !want) Player.loadTime(0);
+                    this.showBookDetail(item);
+                } catch (err) {
+                    btn.disabled = false;
+                    alert('Could not update: ' + (err?.message || 'unknown error'));
                 }
-                this.showBookDetail(item);
-            } catch (err) {
-                btn.disabled = false; btn.textContent = finishedLabel;
-                alert('Could not update: ' + (err?.message || 'unknown error'));
-            }
+            };
+            // Not started again forgets the place, so a second tap says so.
+            if (finished) this.openMenu(btn, [{ label: 'Mark as not started', sub: 'Goes back to the beginning', act: () => mark(false) }]);
+            else mark(true);
         });
         // This page's rows only. Document-wide, it also took the fullscreen
         // player's chapter rows (a tap there then started THIS book) and the
@@ -4594,6 +5327,58 @@ const App = {
                 }
             });
         });
+    },
+
+    // A long text shows its first lines and More (only when there is more).
+    _wireMore(box) {
+        if (!box) return;
+        const p = box.querySelector('p'), btn = box.querySelector('button');
+        btn.hidden = p.scrollHeight <= p.clientHeight + 2;
+        btn.addEventListener('click', () => { btn.textContent = box.classList.toggle('clamp') ? 'More' : 'Less'; });
+    },
+    // The book page follows the playhead (the player's tick, through
+    // paintPlayingEpisode); touches the page only where something moved.
+    _paintBookPage(force = false) {
+        const b = this._bookPage;
+        const page = b && document.querySelector('#content .book-page');
+        if (!page) return;
+        const live = Player.item?.id === b.id && !Player.item.episodeId;
+        if (!live && !force) return;
+        if (live) b.finished = false;
+        const t = live ? Player.getGlobalTime() : b.finished ? b.duration : b.at;
+        const at = this._placeIn(b.chapters, t, b.duration), started = t > 1, playing = live && Player.isPlaying;
+        const set = (k, txt) => { const el = page.querySelector(`[data-bk="${k}"]`); if (el && el.textContent !== txt) el.textContent = txt; };
+        const one = at.i >= 0 ? b.chapters[at.i] : null;
+        set('go', playing ? 'Pause' : b.finished ? 'Play again' : started ? 'Resume' : 'Play');
+        set('where', playing || b.finished || !started ? '' : one ? `· ${this._chapterName(one, at.i, ', ')}` : `· ${formatTime(t)} in`);
+        set('ch', b.finished ? 'Finished' : one ? `Chapter ${at.i + 1} of ${at.n}` : started ? `${formatTime(t)} in` : '');
+        set('left', b.finished ? fmtDur(b.duration, true) : started ? `${Math.floor(at.pct)}% · ${fmtDur(at.left, true)} left` : b.duration ? fmtDur(b.duration, true) : '');
+        page.querySelector('#detail-play').classList.toggle('is-playing', playing);
+        const bar = page.querySelector('[data-bk="bar"] i');
+        if (bar) bar.style.width = at.pct.toFixed(1) + '%';
+        const cur = b.finished ? b.chapters.length : started || live ? at.i >= 0 ? at.i : 0 : -1;
+        const strip = page.querySelector('[data-bk="strip"]');
+        if (strip) {
+            const tick = cur < 0 ? -1 : Math.floor(cur / at.n * strip.children.length);
+            if (tick !== b.ticks) { b.ticks = tick; [...strip.children].forEach((el, i) => { el.className = i < tick ? 'd' : i === tick ? 'c' : ''; }); }
+        }
+        const rows = page.querySelectorAll('.tracklist-item[data-index]');
+        if (!rows.length) return;
+        if (cur !== b.idx) {
+            b.idx = cur;
+            rows.forEach((r, i) => {
+                r.classList.toggle('is-active', i === cur);
+                r.classList.toggle('is-past', i < cur);
+                if (i !== cur) { r.querySelector('.tracklist-progress').style.width = '0%'; r.querySelector('.ch-now').textContent = ''; }
+            });
+            page.querySelector('[data-bk="jump"]').hidden = !rows[cur];
+        }
+        const row = rows[cur], c = b.chapters[cur];
+        if (!row || !c) return;
+        row.querySelector('.tracklist-progress').style.width = Math.min(100, Math.max(0, (t - c.start) / Math.max(1, c.end - c.start) * 100)).toFixed(1) + '%';
+        const words = `${formatTime(Math.max(0, t - c.start))} of ${formatTime(c.end - c.start)} · ${fmtDur(Math.max(0, c.end - t))} left`;
+        const now = row.querySelector('.ch-now');
+        if (now.textContent !== words) now.textContent = words;
     },
 
     async markCachedChapters(item) {
@@ -4697,48 +5482,52 @@ const App = {
         }
     },
 
+    // The book page's Save: whole on the phone or not, and a line under the
+    // buttons while it downloads or when it failed.
     async renderOfflineControls(item) {
-        const el = document.getElementById('offline-controls');
-        if (!el) return;
-        const trackCount = item.media?.audioFiles?.length || 0;
-        if (!trackCount) { el.innerHTML = ''; return; }
-
+        const el = document.getElementById('offline-controls'), btn = document.getElementById('detail-save');
+        if (!el || !btn) return;
+        const label = btn.querySelector('span');
         const downloaded = await Offline.isDownloaded(item);
-        if (downloaded) {
-            el.innerHTML = `
-                <span class="offline-badge">Downloaded</span>
-                <button class="text-btn offline-delete">Remove download</button>
-            `;
-            el.querySelector('.offline-delete').addEventListener('click', async () => {
-                if (!confirm('Remove downloaded audio for this book?')) return;
-                el.innerHTML = '<span class="offline-status">Removing…</span>';
-                await Offline.deleteBook(item);
+        if (!btn.isConnected) return;
+        el.innerHTML = '';
+        btn.disabled = false;
+        btn.classList.remove('busy');
+        btn.classList.toggle('is-on', downloaded);
+        btn.querySelector('.ic').outerHTML = icon(downloaded ? 'saved' : 'save');
+        label.textContent = downloaded ? 'Saved' : 'Save';
+        btn.setAttribute('aria-label', downloaded ? 'Saved on this phone. Remove the download' : 'Save on this phone');
+        btn.onclick = downloaded ? async () => {
+            if (!confirm('Remove downloaded audio for this book?')) return;
+            btn.disabled = true;
+            label.textContent = 'Removing';
+            await Offline.deleteBook(item);
+            this._invalidateHomeCache();
+            this.renderOfflineControls(item);
+        } : async () => {
+            btn.disabled = true;
+            btn.classList.add('busy');
+            label.textContent = 'Saving';
+            el.innerHTML = '<span class="offline-status">Starting…</span>';
+            try {
+                await Offline.downloadBook(item, (done, total, received, totalBytes) => {
+                    const status = el.querySelector('.offline-status');
+                    if (!status) return;
+                    if (received != null && totalBytes) {
+                        status.textContent = `Track ${done + 1}/${total} • ${formatBytes(received)} / ${formatBytes(totalBytes)}`;
+                    } else {
+                        status.textContent = `Downloading ${done}/${total}…`;
+                    }
+                });
                 this._invalidateHomeCache();
                 this.renderOfflineControls(item);
-            });
-        } else {
-            el.innerHTML = `<button class="text-btn offline-download">Download for offline</button>`;
-            el.querySelector('.offline-download').addEventListener('click', async () => {
-                el.innerHTML = `<span class="offline-status">Starting…</span>`;
-                try {
-                    await Offline.downloadBook(item, (done, total, received, totalBytes) => {
-                        const status = el.querySelector('.offline-status');
-                        if (!status) return;
-                        if (received != null && totalBytes) {
-                            status.textContent = `Track ${done + 1}/${total} • ${formatBytes(received)} / ${formatBytes(totalBytes)}`;
-                        } else {
-                            status.textContent = `Downloading ${done}/${total}…`;
-                        }
-                    });
-                    this._invalidateHomeCache();
-                    this.renderOfflineControls(item);
-                } catch (e) {
-                    el.innerHTML = `<span class="offline-status error">Failed: ${esc(e.message)}</span>
-                        <button class="text-btn offline-retry">Retry</button>`;
-                    el.querySelector('.offline-retry').addEventListener('click', () => this.renderOfflineControls(item));
-                }
-            });
-        }
+            } catch (e) {
+                btn.disabled = false;
+                btn.classList.remove('busy');
+                label.textContent = 'Try again';
+                el.innerHTML = `<span class="offline-status error">Failed: ${esc(e.message)}</span>`;
+            }
+        };
     },
 
     // ── Podcasts ──
@@ -4789,13 +5578,12 @@ const App = {
         const progress = await this._episodeProgress();
         this._overlayProgress(progress, item.media?.episodes);
 
-        let html = `<div class="detail-view" data-pod-show="${esc(item.id)}">`;
-        html += '<div class="detail-header">';
-        html += `<img class="detail-cover" src="${ABS.coverUrl(item.id)}" alt="" onerror="this.style.visibility='hidden'">`;
-        html += '<div class="detail-meta">';
-        html += `<h3>${esc(meta.title || 'Unknown')}</h3>`;
-        if (meta.author) html += `<div class="author">${esc(meta.author)}</div>`;
-        html += `<div class="duration">${episodes.length} episode${episodes.length !== 1 ? 's' : ''}${item.media?.archive ? ' · archiving to pCloud' : ''}</div>`;
+        let html = `<div class="detail-view show-page" data-own-title data-pod-show="${esc(item.id)}">`;
+        html += '<div class="hero hero-row">';
+        html += `<img class="detail-cover" src="${ABS.coverUrl(item.id)}" alt="Cover, tap to enlarge" onerror="this.style.visibility='hidden'">`;
+        html += '<div class="hero-text">';
+        html += `<h2>${esc(meta.title || 'Unknown')}</h2>`;
+        html += `<div class="meta">${[esc(meta.author || ''), `${episodes.length} episode${episodes.length !== 1 ? 's' : ''}`, item.media?.archive ? 'archiving to pCloud' : ''].filter(Boolean).join(' · ')}</div>`;
         // Personal podcast lists (ABS_shim, 2026-10-14): `following` is the
         // caller's. A show reached from a link, search or a playlist may not
         // be on their list, and then Follow is the page's first offer.
@@ -4814,16 +5602,22 @@ const App = {
             html += '</div>';
         }
         html += '</div></div>';
-        if (meta.description) html += `<div class="author-bio podcast-desc">${esc(this._plainText(meta.description))}</div>`;
-        html += '<div class="podcast-actions">';
+        // One button that says what it plays: the episode you are in, or the
+        // next one in the page's order (_showNext).
+        html += `<button class="play-btn-large hidden" data-pod-play><span class="pk-ic">${icon('play')}${icon('pause')}</span><b data-pod-go></b><small data-pod-what></small></button>`;
+        const act = (attrs, ic, label) => `<button type="button" class="act" ${attrs}>${icon(ic)}<span>${label}</span></button>`;
+        html += '<div class="acts">';
+        // The shim lets only those who may add check a feed.
+        if (this.isShim && this.shimCanAdd) html += act('data-pod-check', 'refresh', 'Check for new');
+        if (this.isShim) html += act('data-pod-all', 'list', 'All episodes');
+        html += act('data-pod-settings aria-expanded="false"', 'sliders', 'Settings') + '</div>';
+        html += '<div class="text-muted pod-status" role="status" data-pod-status></div>';
+        if (item.media?.canArchive && this.shimCanAdd) html += '<div class="pod-archive-progress" data-archive-progress hidden></div>';
+        html += '<div class="podcast-actions hidden" data-pod-panel>';
         if (this.isShim) {
-            // The shim lets only those who may add check a feed.
-            if (this.shimCanAdd) html += '<button class="text-btn" data-pod-check>Check for new episodes</button>';
-            html += '<button class="text-btn" data-pod-all>All episodes in the feed</button>';
             if (item.media?.canArchive && this.shimCanAdd) {
                 html += `<label class="podcast-toggle"><input type="checkbox" data-pod-archive${item.media.archive ? ' checked' : ''}> Archive new episodes to pCloud</label>`;
                 html += '<button class="text-btn" data-pod-archive-all>Archive all to pCloud</button>';
-                html += '<div class="pod-archive-progress" data-archive-progress hidden></div>';
             }
             // Private (ABS_shim, 2026-10-21): only the show's followers see
             // it in their lists ("On this server" included), for a paid feed
@@ -4875,8 +5669,8 @@ const App = {
             html += `<div class="pod-analyse-note" data-pod-analyse-help>${esc(this._analyseHelp(cur))}</div>`;
             html += '<div class="pod-analyse-note" data-pod-analyse-runs hidden></div>';
         }
-        html += '<span class="text-muted" data-pod-status></span>';
         html += '</div>';
+        if (meta.description) html += `<div class="desc clamp" data-more><p>${esc(this._plainText(meta.description))}</p><button type="button" class="text-btn">More</button></div>`;
         // "Unplayed only" hides played rows with a class on the list, so
         // marking an episode played (which redraws its row as .is-played)
         // takes it out of view at once. One switch for every show, per phone.
@@ -4894,14 +5688,31 @@ const App = {
             + `<span class="episodes-pickers"><select data-ep-filter aria-label="Show">${opt('all', 'All')}${opt('unplayed', 'Unplayed')}${opt('downloaded', 'On this phone')}${opt('archived', 'On pCloud')}</select>`
             + `<select data-ep-sort aria-label="Order"><option value="newest">Newest first</option><option value="oldest"${this._podSort(item.id) === 'oldest' ? ' selected' : ''}>Oldest first</option></select></span></div>`;
         html += episodes.length
-            ? `<ul class="tracklist filter-${filter}" data-episode-list>` + episodes.map(ep => this._episodeRowHtml(item.id, ep, progress.get(ep.id), { dl })).join('') + '</ul>'
+            ? `<ul class="tracklist filter-${filter}" data-episode-list>` + episodes.map(ep => this._episodeRowHtml(item.id, ep, progress.get(ep.id), { dl, skip: item.media?.skip })).join('') + '</ul>'
               + '<div class="empty-state filter-empty hidden"></div>'
             : '<div class="empty-state">No episodes on the show yet</div>';
         html += '</div>';
         this.setContent(html);
 
         const content = document.getElementById('content');
-        content.querySelector('.podcast-desc')?.addEventListener('click', (e) => e.currentTarget.classList.toggle('open'));
+        this._wireMore(content.querySelector('[data-more]'));
+        this._showPage = { item, episodes, progress };
+        this._paintShowPlay(true);
+        content.querySelector('[data-pod-play]').addEventListener('click', () => {
+            const ep = this._showNext(), li = ep && content.querySelector(`.episode-row[data-episode-id="${CSS.escape(ep.id)}"]`);
+            // The row's own button, so what plays after it is the list's rest.
+            if (li) li.querySelector('.episode-playbtn').click();
+        });
+        const panelBtn = content.querySelector('[data-pod-settings]');
+        const showPanel = (open) => {
+            content.querySelector('[data-pod-panel]').classList.toggle('hidden', !open);
+            panelBtn.classList.toggle('is-on', open);
+            panelBtn.setAttribute('aria-expanded', String(open));
+            this._podPanelFor = open ? item.id : null;
+        };
+        // A setting that redraws the page leaves its settings open.
+        if (this._podPanelFor === item.id && this._navRestoring !== true) showPanel(true); else this._podPanelFor = null;
+        panelBtn.addEventListener('click', () => showPanel(content.querySelector('[data-pod-panel]').classList.contains('hidden')));
         this._bindEpisodeRows(content, item, episodes, progress);
         this._mountPushBell(content, item);
         this._paintShowAnalysisRuns(content, item);
@@ -4986,6 +5797,7 @@ const App = {
             const order = e.currentTarget.value;
             this._setPodSort(item.id, order);
             this._sortEpisodes(episodes, order);
+            this._paintShowPlay(true);
             const list = content.querySelector('[data-episode-list]');
             if (!list) return;
             const rows = new Map([...list.querySelectorAll('.episode-row')].map(li => [li.dataset.episodeId, li]));
@@ -5118,6 +5930,32 @@ const App = {
                 status.textContent = 'Change failed: ' + err.message;
             }
         });
+    },
+
+    // What a show page's button plays: the episode in the player when it is
+    // this show's, else the one played last and not finished, else the first
+    // unplayed in the page's order.
+    _showNext() {
+        const s = this._showPage;
+        if (!s) return null;
+        const live = Player.item?.id === s.item.id && s.episodes.find(e => e.id === Player.item.episodeId);
+        if (live) return live;
+        const open = s.episodes.filter(e => { const p = s.progress.get(e.id); return !p?.isFinished && !this._playedHere?.has(e.id); });
+        const going = open.filter(e => s.progress.get(e.id)?.currentTime > 0).sort((a, b) => (s.progress.get(b.id).lastUpdate || 0) - (s.progress.get(a.id).lastUpdate || 0));
+        return going[0] || open[0] || null;
+    },
+    _paintShowPlay(force = false) {
+        const btn = this._showPage && document.querySelector('#content [data-pod-play]');
+        if (!btn) return;
+        const quick = `${Player.item?.id}|${Player.item?.episodeId}|${Player.isPlaying}`;
+        if (!force && this._showPlayQuick === quick) return;
+        this._showPlayQuick = quick;
+        const ep = this._showNext(), live = !!ep && this._isLoadedEpisode(this._showPage.item.id, ep.id);
+        const go = !ep ? '' : live && Player.isPlaying ? 'Pause' : live || this._showPage.progress.get(ep.id)?.currentTime > 0 ? 'Resume' : 'Play';
+        btn.classList.toggle('hidden', !ep);
+        btn.classList.toggle('is-playing', go === 'Pause');
+        btn.querySelector('[data-pod-go]').textContent = go;
+        btn.querySelector('[data-pod-what]').textContent = ep ? `· ${ep.title || 'Untitled'}` : '';
     },
 
     // The skip selects' values: '' (nothing), 'c<N>' chapters, 's<N>' seconds.
@@ -5464,6 +6302,7 @@ const App = {
         fresh.innerHTML = this._episodeRowHtml(item.id, ep, progress.get(ep.id), {
             feed: ep.inLibrary !== undefined, dl: await Offline.fullyDownloadedIds(),
             cover: !!li.querySelector('.ep-cover'), show: li.dataset.show || '',
+            compact: li.classList.contains('compact'), noDate: li.classList.contains('compact'), skip: item.media?.skip,
         });
         const row = fresh.firstElementChild;
         if (li.dataset.show) row.dataset.show = li.dataset.show;
@@ -5480,7 +6319,27 @@ const App = {
         return `<span class="ep-arch" title="Archived on ${esc(name)}" aria-label="Archived on ${esc(name)}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.1 9.2 4.5 4.5 0 0 0 7 18z"/></svg></span>`;
     },
 
-    _DL_BADGE: '<span class="ep-dl" title="Downloaded to this phone" aria-label="Downloaded"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M6 11l6 6 6-6M5 21h14"/></svg></span>',
+    get _DL_BADGE() { return `<span class="ep-dl" title="Saved on this phone">${icon('save')}saved</span>`; },
+
+    // A row's marks, in words: chapters (a spark when Rhapsode wrote them),
+    // its ads and whether they are skipped, video. The rule for "skipped" is
+    // the player's (_adPlan): the show's skip.ads and the ad's confidence.
+    _rowMarks(ep, skip) {
+        let h = '';
+        if (ep.chapters?.length > 1) {
+            const gen = ep.analysis?.chaptersSource === 'generated';
+            h += `<span class="ep-w" title="${gen ? 'Chapters made by Rhapsode' : 'Chapters from the publisher'}">${icon(gen ? 'listGen' : 'list')}chapters</span>`;
+        }
+        const ads = ep.analysis?.ads || [];
+        if (ep.analysis && !ads.length) h += '<span class="ep-w" title="Rhapsode found no ads in this episode">no ads</span>';
+        else if (ads.length) {
+            const mode = skip?.ads || 'inserted';
+            const auto = ads.filter(a => { const c = a.confidence ?? 0; return mode === 'all' ? c >= 0.5 : mode === 'inserted' ? a.kind === 'inserted' && c >= 0.8 : false; }).length;
+            h += `<span class="ep-w ad" title="Rhapsode found ${esc(this._adSummary(ads))}">${icon('cut')}${ads.length} ad${ads.length === 1 ? '' : 's'}${auto === ads.length ? ', skipped' : auto ? `, ${auto} skipped` : ''}</span>`;
+        }
+        if (ep.videos?.length) h += `<span class="ep-w">${icon('video')}video</span>`;
+        return h;
+    },
 
     // Small marks after a row's length (2026-11-08), quieter than the
     // video tab: chapters from the publisher (an outlined list), chapters
@@ -5562,11 +6421,11 @@ const App = {
     _settleRowsDownloaded(root, ids) {
         let changed = false;
         for (const li of root.querySelectorAll('.episode-row')) {
-            const isDl = ids.has(`${li.dataset.itemId}~${li.dataset.episodeId}`);
+            const isDl = ids.has(li.dataset.episodeId ? `${li.dataset.itemId}~${li.dataset.episodeId}` : li.dataset.itemId);
             if (li.classList.contains('is-downloaded') === isDl) continue;
             changed = true;
             li.classList.toggle('is-downloaded', isDl);
-            if (isDl) { if (!li.querySelector('.ep-dl')) li.querySelector('.tracklist-title')?.insertAdjacentHTML('afterbegin', this._DL_BADGE); }
+            if (isDl) { if (!li.querySelector('.ep-dl')) li.querySelector('.ep-meta-in')?.insertAdjacentHTML('beforeend', this._DL_BADGE); }
             else li.querySelector('.ep-dl')?.remove();
             const q = li.querySelector('[data-quick-dl]');
             if (q && !q.classList.contains('busy')) q.hidden = isDl;
@@ -5586,49 +6445,34 @@ const App = {
     _episodeRowHtml(itemId, ep, prog, opts = {}) {
         const played = !!prog?.isFinished;
         const pct = played ? 0 : Math.round((prog?.progress || 0) * 1000) / 10;
-        const date = ep.publishedAt ? new Date(ep.publishedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+        const when = ep.publishedAt && !opts.noDate ? new Date(ep.publishedAt) : null;
+        const date = when ? when.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(when.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }) : '';
         const dur = ep.duration || ep.audioFile?.duration || 0;
         const left = !played && prog?.currentTime > 0 && dur ? Math.max(0, dur - prog.currentTime) : 0;
-        const bits = [opts.show, date, dur ? (left ? formatTime(left) + ' left' : formatTime(dur)) : ''];
-        if (played) bits.push('Played');
-        if (ep.archiveState === 'done') bits.push(`On ${ep.audioFile?.storage?.name || 'pCloud'}`);
+        const bits = [opts.show, date, played ? 'Played' : dur ? (left ? fmtDur(left) + ' left' : fmtDur(dur)) : ''];
+        if (ep.archiveState === 'done') bits.push(`on ${ep.audioFile?.storage?.name || 'pCloud'}`);
         else if (ep.archiveState === 'queued' || ep.archiveState === 'fetching') bits.push('Archiving');
         else if (ep.archiveState === 'error') bits.push('Archive failed');
         // `hidden` is the caller's own (ABS_shim's personal lists); `removed`
         // was the whole show's (an older shim's Hide, now the owner's only).
         if (opts.feed && ep.hidden) bits.push('Hidden');
         else if (opts.feed && ep.inLibrary === false) bits.push(ep.removed ? (this.shimFollows ? 'Removed' : 'Hidden') : 'Not on the show');
-        // Downloaded: a badge before the title, not just a word in the grey
-        // line, so a show's downloads stand out at a glance.
         const isDl = !!opts.dl?.has(`${itemId}~${ep.id}`);
         const isArch = ep.archiveState === 'done';
-        let h = `<li class="tracklist-item episode-row${played ? ' is-played' : ''}${isDl ? ' is-downloaded' : ''}${isArch ? ' is-archived' : ''}" data-item-id="${esc(itemId)}" data-episode-id="${esc(ep.id)}"${opts.show ? ` data-show="${esc(opts.show)}"` : ''}>`;
-        h += `<div class="tracklist-progress" style="width:${pct}%"></div>`;
+        // --p: how far you are, in per cent (the ring round the button).
+        let h = `<li class="tracklist-item episode-row${opts.compact ? ' compact' : ''}${played ? ' is-played' : ''}${isDl ? ' is-downloaded' : ''}${isArch ? ' is-archived' : ''}" data-item-id="${esc(itemId)}" data-episode-id="${esc(ep.id)}"${opts.show ? ` data-show="${esc(opts.show)}"` : ''} style="--p:${pct}">`;
         h += '<div class="episode-main">';
         // The row opens the episode's page (showEpisode); the round button
         // on the right plays it, as in Pocket Casts.
         h += '<button class="tracklist-play episode-open" aria-label="Episode details">';
         if (opts.cover) h += `<img class="ep-cover" src="${ABS.coverUrl(itemId)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">`;
-        const dlBadge = isDl ? this._DL_BADGE : '';
-        // Archived: the logo of the service holding the copy (the episode's
-        // audioFile.storage, sent by ABS_shim), a plain cloud for one without.
-        const archBadge = ep.archiveState === 'done' ? this._storageBadge(ep.audioFile?.storage) : '';
-        // The time ("12:34 left") has its own span: the playing episode's
-        // row keeps it current (paintPlayingEpisode).
-        // An episode with a video (ABS_shim's `videos`; the episode page has
-        // the Watch button) gets a camera tab after its length, or after
-        // the date when there is none. Outside .ep-time, whose text the
-        // player rewrites.
-        // Then the chapter marks (_episodeMarks): the publisher's chapters,
-        // or ones Rhapsode's analysis wrote, and whether its ads are known.
-        const marks = (ep.videos?.length ? '<span class="ep-video" role="img" aria-label="Has video" title="Has video"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="1.5" y="5.5" width="14" height="13" rx="2.5"/><path d="M16.5 10.2 22.5 6.6v10.8l-6-3.6z"/></svg></span>' : '')
-            + this._episodeMarks(ep);
-        const vidAt = marks ? [2, 1, 0].find(i => bits[i]) : undefined;
-        // Each bit is a piece that doesn't break inside; the dots between
-        // them are CSS (.ep-meta), so a line never ends on a stray dot and
-        // a badge never wraps away from the time it follows.
-        const line = bits.map((b, i) => !b ? '' : `<span class="ep-bit">${i === 2 ? `<span class="ep-time">${esc(b)}</span>` : esc(b)}${i === vidAt ? marks : ''}</span>`).join('');
-        h += `<span class="tracklist-title">${dlBadge}${archBadge}<span class="episode-title">${esc(ep.title || 'Untitled')}</span><span class="text-muted ep-meta"><span class="ep-meta-in">${line}</span></span></span>`;
+        // The time ("41 min left") has its own span: the playing episode's
+        // row keeps it current (paintPlayingEpisode). Each bit is a piece
+        // that doesn't break inside; the dots between them are CSS
+        // (.ep-meta), so a line never ends on a stray dot.
+        const line = bits.map((b, i) => !b ? '' : `<span class="ep-bit">${i === 2 ? `<span class="ep-time">${esc(b)}</span>` : esc(b)}</span>`).join('')
+            + this._rowMarks(ep, opts.skip) + (isDl ? this._DL_BADGE : '');
+        h += `<span class="tracklist-title"><span class="episode-title">${esc(ep.title || 'Untitled')}</span><span class="text-muted ep-meta"><span class="ep-meta-in">${line}</span></span></span>`;
         h += '</button>';
         // A feed episode the caller hid gets Show again, and one that isn't
         // on the show gets Add, instead of Download.
@@ -5647,7 +6491,7 @@ const App = {
         if (!addable && !unhidable && ep.audioFile?.ino && opts.dl) h += `<button class="episode-dlbtn" data-quick-dl${isDl ? ' hidden' : ''} aria-label="Download to this phone" title="Download to this phone"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M6 11l6 6 6-6M5 21h14"/></svg></button>`;
         // Play, or pause while it's the one playing (CSS swaps the icon on
         // the row's is-playing / is-paused classes, set by paintPlayingEpisode).
-        h += '<button class="episode-playbtn" aria-label="Play"><svg class="i-play" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg><svg class="i-pause" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg></button>';
+        h += this._ringHtml(played);
         h += '</div>';
         h += '</li>';
         return h;
@@ -5660,35 +6504,141 @@ const App = {
     // Called by the player on every tick (Player.updateUI, ~4 Hz while
     // visible) and on play/pause, and after any list is drawn, since a
     // paused player doesn't tick.
-    paintPlayingEpisode() {
-        const content = document.getElementById('content');
+    // `only`: the Search tab's results, which are not in #content.
+    paintPlayingEpisode(only) {
+        const content = only || (this.currentTab === 'search' && !this.navStack.length ? document.getElementById('search-results') : document.getElementById('content'));
         if (!content) return;
         this._paintEpisodePage();
+        this._paintBookPage();
+        this._paintShowPlay();
+        this._paintPick();
         const it = Player.item;
-        const key = it?.episodeId ? `${it.id}~${it.episodeId}` : '';
+        const key = it ? `${it.id}~${it.episodeId || ''}` : '';
         for (const li of content.querySelectorAll('.episode-row.is-playing')) {
             if (`${li.dataset.itemId}~${li.dataset.episodeId}` === key) continue;
             li.classList.remove('is-playing', 'is-paused');
-            li.querySelector('.ep-eq')?.remove();
+            li.querySelector('.episode-playbtn')?.setAttribute('aria-label', 'Play');
         }
         if (!key) return;
-        const rows = content.querySelectorAll(`.episode-row[data-item-id="${CSS.escape(it.id)}"][data-episode-id="${CSS.escape(it.episodeId)}"]`);
+        const rows = content.querySelectorAll(`.episode-row[data-item-id="${CSS.escape(it.id)}"][data-episode-id="${CSS.escape(it.episodeId || '')}"]`);
         if (!rows.length) return;
         const gt = Player.getGlobalTime(), dur = Player.getTotalDuration();
-        const pct = dur > 0 ? Math.min(100, Math.max(0, (gt / dur) * 100)) + '%' : '0%';
-        const left = dur > 0 ? formatTime(Math.max(0, dur - gt)) + ' left' : '';
+        const pct = (dur > 0 ? Math.min(100, Math.max(0, (gt / dur) * 100)) : 0).toFixed(1);
+        const left = dur > 0 ? fmtDur(Math.max(0, dur - gt)) + ' left' : '';
         const paused = !Player.isPlaying;
         for (const li of rows) {
-            if (!li.classList.contains('is-playing')) {
-                li.classList.add('is-playing');
-                li.querySelector('.episode-title')?.insertAdjacentHTML('beforebegin', '<span class="ep-eq" aria-label="Now playing"><i></i><i></i><i></i></span>');
+            li.classList.add('is-playing');
+            if (li.classList.contains('is-paused') !== paused || !li._ringSaid) {
+                li._ringSaid = true;
+                li.classList.toggle('is-paused', paused);
+                li.querySelector('.episode-playbtn')?.setAttribute('aria-label', paused ? 'Play' : 'Pause');
             }
-            li.classList.toggle('is-paused', paused);
-            const bar = li.querySelector('.tracklist-progress');
-            if (bar && bar.style.width !== pct) bar.style.width = pct;
+            if (li.style.getPropertyValue('--p') !== pct) li.style.setProperty('--p', pct);
             const time = li.querySelector('.ep-time');
             if (time && left && time.textContent !== left) time.textContent = left;
         }
+    },
+
+    // A long press on a row: what its page does, without opening it. The
+    // download and archive buttons that rows on Latest carried live here on
+    // a phone (a wide screen still shows them).
+    _wireRowMenu(li, info) {
+        if (li._menuWired) return;
+        li._menuWired = true;
+        this._wireLongPress(li, () => this._openRowMenu(li, info()));
+        // The press ends in a click on the button underneath: not a tap.
+        li.addEventListener('click', (e) => {
+            if (!li._longPressed) return;
+            li._longPressed = false;
+            e.stopPropagation(); e.preventDefault();
+        }, true);
+    },
+    async _openRowMenu(li, info) {
+        const { itemId, episodeId } = info;
+        const ring = li.querySelector('.episode-playbtn');
+        const playing = li.classList.contains('is-playing') && !li.classList.contains('is-paused');
+        const title = li.querySelector('.episode-title')?.textContent || '';
+        const items = [{ label: playing ? 'Pause' : 'Play', act: () => ring.click() }];
+        const failed = (what) => (err) => alert(`${what} failed: ${err.message}`);
+        if (!episodeId) {
+            items.push({ label: 'Mark as finished', act: () => this._markBook(itemId, true).catch(failed('Change')) });
+            if (this.shimCanDelete) items.push({ label: 'Delete from pCloud…', danger: true, act: () => this.confirmDeleteItem(itemId, title || 'this book') });
+            this.openMenu(ring, items, title);
+            return;
+        }
+        // The show and the episode: the row's own, or the server's.
+        const whole = async () => {
+            if (info.item && info.ep) return info;
+            const show = await ABS.getItem(itemId);
+            const ep = show.media?.episodes?.find(e => e.id === episodeId);
+            if (!ep) throw new Error('the episode isn\'t on the show any more');
+            return { item: show, ep };
+        };
+        const quick = (sel) => { const b = li.querySelector(sel); return b && !b.hidden && !b.disabled ? b : null; };
+        const say = (text) => { const t = li.querySelector('.ep-time'); if (t) t.textContent = text; };
+        const played = li.classList.contains('is-played');
+        items.push({ label: played ? 'Mark as not played' : 'Mark as played', act: () => whole().then(w => this._markEpisode(w.item, w.ep, !played)).then(() => {
+            li.classList.toggle('is-played', !played);
+            li.style.setProperty('--p', 0);
+            say(played ? 'Not played' : 'Played');
+            this._refreshStaleTab();
+        }).catch(failed('Change')) });
+        if (li.classList.contains('is-downloaded')) items.push({ label: 'Remove from this phone', act: async () => {
+            if (!confirm('Remove the download from this phone?')) return;
+            const stored = (await Offline.listDownloaded()).find(i => Offline.oid(i) === `${itemId}~${episodeId}`);
+            if (stored) await Offline.deleteBook(stored);
+            this._invalidateHomeCache();
+            this._settleRowsDownloaded(document.getElementById('content'), await Offline.fullyDownloadedIds());
+        } });
+        else items.push({ label: 'Save on this phone', act: async () => {
+            const b = quick('[data-quick-dl]');
+            const was = li.querySelector('.ep-time')?.textContent;
+            if (b && li._bindOpts) {
+                // The row's own button does it; its count shows in the row.
+                const seen = new MutationObserver(() => { if (/%/.test(b.textContent)) say(`Saving ${b.textContent}`); });
+                seen.observe(b, { childList: true, characterData: true, subtree: true });
+                b.click();
+                return;
+            }
+            try {
+                const w = await whole();
+                await this.downloadEpisode(w.item, w.ep, (got, total) => { if (total) say(`Saving ${Math.floor(got / total * 100)}%`); });
+                this._settleRowsDownloaded(document.getElementById('content'), await Offline.fullyDownloadedIds());
+            } catch (e) { failed('Download')(e); }
+            say(was || '');
+        } });
+        if (quick('[data-quick-archive]')) items.push({ label: 'Archive to pCloud', act: () => {
+            const b = quick('[data-quick-archive]');
+            if (li._bindOpts) b.click();
+            else whole().then(w => this._archiveEpisode(w.item, w.ep, li, new Map())).catch(failed('Archive'));
+        } });
+        items.push({ label: 'Go to the show', act: () => this.showItem(itemId) });
+        this.openMenu(ring, items, title);
+    },
+    // Played or not, for one episode: the server, and every copy of its
+    // progress held here (the lists overlay ep.mediaProgress on redraw).
+    async _markEpisode(item, ep, played) {
+        const dur = ep.duration || ep.audioFile?.duration || 0;
+        const body = played ? { isFinished: true, progress: 1, currentTime: dur, duration: dur } : { isFinished: false, progress: 0, currentTime: 0 };
+        const p = await ABS.updateProgress(`${item.id}/${ep.id}`, body);
+        const now = p || { ...body, episodeId: ep.id };
+        ep.mediaProgress = now;
+        this._epProgressLast?.set(ep.id, now);
+        if (this._showPage?.item.id === item.id) { this._showPage.progress.set(ep.id, now); this._paintShowPlay(true); }
+        if (played) (this._playedHere ||= new Set()).add(ep.id); else this._playedHere?.delete(ep.id);
+        this._invalidateTabCache();
+        return now;
+    },
+    async _markBook(itemId, finished, dur = 0) {
+        // ABS rejects PATCH bodies that omit currentTime/progress, so always
+        // send the full triple: finished pegs it to the end, not started
+        // rewinds to 0.
+        if (finished && !dur) dur = (await ABS.getItem(itemId)).media?.duration || 0;
+        await ABS.updateProgress(itemId, finished ? { isFinished: true, currentTime: dur, progress: 1 } : { isFinished: false, currentTime: 0, progress: 0 });
+        this._meP = null;
+        this._invalidateTabCache();
+        if (finished) (this._playedHere ||= new Set()).add(itemId); else this._playedHere?.delete(itemId);
+        if (this._listenOnScreen()) { this._paintListen(); this._refreshListen(); }
     },
 
     // Wire episode rows: tapping the row opens the episode's page, the round
@@ -5707,6 +6657,7 @@ const App = {
             li.querySelector('.episode-open').addEventListener('click', () =>
                 this.showEpisode(item, ep, { queue: queue(), playlistId: li.dataset.playlistId || null, progress }));
             li.querySelector('.episode-playbtn').addEventListener('click', () => this._toggleEpisode(item, ep, queue));
+            this._wireRowMenu(li, () => ({ itemId: item.id, episodeId: ep.id, item, ep }));
             li.querySelector('[data-quick-archive]')?.addEventListener('click', async (e) => {
                 const btn = e.currentTarget;
                 if (btn.disabled) return;
@@ -5811,8 +6762,8 @@ const App = {
         const loaded = this._isLoadedEpisode(item.id, ep.id);
         const chapters = ep.chapters?.length ? ep.chapters : (loaded ? Player.chapters || [] : []);
         const hasTranscript = !!(this.isShim && (ep.transcripts?.length || ep.analysis?.transcriptSource === 'whisper'));
-        const tabs = [['notes', 'Show notes']];
-        if (chapters.length > 1) tabs.push(['chapters', `Chapters <span class="ep-tab-n">${chapters.length}</span>`]);
+        const tabs = [['notes', 'Notes']];
+        if (chapters.length > 1) tabs.push(['chapters', `Chapters<small>${chapters.length}</small>`]);
         if (hasTranscript) tabs.push(['transcript', 'Transcript']);
         const tab = tabs.some(t => t[0] === opts.tab) ? opts.tab : 'notes';
 
@@ -5821,47 +6772,37 @@ const App = {
         const played = !!prog?.isFinished;
         const dur = ep.duration || ep.audioFile?.duration || 0;
         const at = !played && prog?.currentTime > 0 ? prog.currentTime : 0;
-        const idleLabel = played ? 'Play again'
-            : at && dur ? `Resume · ${formatTime(Math.max(0, dur - at))} left`
-            : 'Play' + (dur ? ` · ${formatTime(dur)}` : '');
+        const idleLabel = played ? 'Play again' : at ? 'Resume' : 'Play';
         // A redraw of the same episode keeps the transcript it fetched.
         const prev = this._epPageFor(item.id, ep.id);
         const s = this._epPage = {
             itemId: item.id, episodeId: ep.id, item, ep, opts, progress, tab, chapters, analysis,
             queue: opts.queue || null, played, idleLabel, transcriptP: prev?.transcriptP || null,
-            label: '', chIdx: -2, cueIdx: -2, cueStarts: null, touchedAt: 0, barPct: '',
+            label: '', at, dur, chIdx: -2, cueIdx: -2, cueStarts: null, touchedAt: 0, barPct: '',
             // Where the caller is in the episode's alternate video, asked
             // for now so Watch can start inside the tap (see _openWatch).
             videoP: prev?.videoP || (this._episodeVideos(ep).some(v => !v.sameAsAudio) ? this._videoProgressFor(item.id, ep.id) : null),
         };
 
-        const date = ep.publishedAt ? new Date(ep.publishedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : '';
         const num = [ep.season ? `Season ${ep.season}` : '', ep.episode ? `Episode ${ep.episode}` : ''].filter(Boolean).join(', ');
-        const metaLine = [date, num, played ? 'Played' : ''].filter(Boolean).join(' · ');
-        const pct = played ? 100 : dur ? Math.min(100, (at / dur) * 100) : 0;
+        const metaLine = [ep.publishedAt ? this._dayName(ep.publishedAt) : '', dur ? fmtDur(dur) : ''].filter(Boolean).join(' · ');
 
-        let h = '<div class="episode-page" data-ep-page>';
-        h += '<div class="ep-hero">';
-        h += `<img class="ep-hero-cover" src="${ABS.coverUrl(item.id)}" alt="" onerror="this.style.visibility='hidden'">`;
-        if (meta.title) h += `<button class="ep-hero-show" data-ep-show>${esc(meta.title)}</button>`;
-        h += `<h2 class="ep-hero-title">${esc(ep.title || 'Untitled')}</h2>`;
-        if (metaLine) h += `<div class="ep-hero-meta">${esc(metaLine)}</div>`;
-        // The marks with words, as in the fullscreen player (No ads, or the host).
-        const heroMarks = this._episodeMarks(ep, { labels: true });
-        if (heroMarks) h += `<div class="fs-marks ep-hero-marks">${heroMarks}</div>`;
-        h += `<div class="ep-hero-bar"><div data-ep-bar style="width:${pct}%"></div></div>`;
+        let h = '<div class="episode-page" data-ep-page data-own-title>';
+        h += '<div class="hero"><div class="hero-row">';
+        h += `<img class="ep-hero-cover detail-cover" src="${ABS.coverUrl(item.id)}" alt="Cover, tap to enlarge" onerror="this.style.visibility='hidden'">`;
+        h += '<div class="hero-text">';
+        if (meta.title) h += `<button class="by ep-hero-show" data-ep-show>${esc(meta.title)} ›</button>`;
+        if (metaLine) h += `<div class="meta">${esc(metaLine)}</div>`;
+        if (num) h += `<div class="meta">${esc(num)}</div>`;
+        h += this._episodeFacts(item, ep, analysis);
+        h += '</div></div>';
+        h += `<h2>${esc(ep.title || 'Untitled')}</h2>`;
+        h += '<div class="bar"><i data-ep-bar></i></div><div class="stripl"><span data-ep-in></span><span data-ep-left></span></div>';
         // An episode with video (ABS_shim's `videos`) gets Watch beside
         // Play, which stays the default and is unchanged.
         const videos = this._episodeVideos(ep);
-        const playBtn = '<button class="play-btn-large ep-play-big" data-ep-play>'
-            + '<svg class="i-play" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>'
-            + '<svg class="i-pause" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>'
-            + `<span data-ep-play-label>${esc(idleLabel)}</span></button>`;
-        h += videos.length
-            ? `<div class="ep-play-row">${playBtn}<button class="ep-watch-btn" data-ep-watch aria-label="Watch the video">`
-                + '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M10 9.2v5.6l4.6-2.8z" fill="currentColor"/></svg>'
-                + '<span>Watch</span></button></div>'
-            : playBtn;
+        h += `<div class="ep-play-row"><button class="play-btn-large ep-play-big" data-ep-play><span class="pk-ic">${icon('play')}${icon('pause')}</span><b data-ep-play-label>${esc(idleLabel)}</b></button>`
+            + (videos.length ? `<button class="ep-watch-btn" data-ep-watch aria-label="Watch the video">${icon('video')}<span>Watch</span></button>` : '') + '</div>';
         h += this._episodeActionsHtml(item, ep, { played, downloaded: dl.has(`${item.id}~${ep.id}`), playlistId: opts.playlistId });
         h += '</div>';
         if (tabs.length > 1) {
@@ -6324,6 +7265,7 @@ const App = {
         if (btn && st) btn.hidden = !this._analysisWanted(st);
         const noAds = document.querySelector('#content [data-ep-noads]');
         if (noAds && st) noAds.hidden = st.configured === false || !!st.analysis;
+        this._syncPageMenu();
         s.analysisState = st?.state || null;
     },
     // "Analyse now" is offered only when pressing it would do something:
@@ -6527,26 +7469,42 @@ const App = {
         w.el.querySelector('.noads-cancel').textContent = cancel;
     },
 
+    // Beside the cover: what is known of its ads (and whether they are
+    // skipped), who wrote the chapters, who serves the audio.
+    _episodeFacts(item, ep, analysis) {
+        const a = analysis || ep.analysis, ads = a?.ads || [];
+        let h = '';
+        if (a && !ads.length) h += '<div class="meta fact">No ads in this one</div>';
+        else if (ads.length) {
+            const mode = item.media?.skip?.ads || 'inserted';
+            const auto = ads.filter(x => { const c = x.confidence ?? 0; return mode === 'all' ? c >= 0.5 : mode === 'inserted' ? x.kind === 'inserted' && c >= 0.8 : false; }).length;
+            h += `<div class="meta fact ad" title="${esc(this._adSummary(ads))}">${icon('cut')}<span>${ads.length} ad${ads.length === 1 ? '' : 's'} found, ${auto === ads.length ? 'skipped for you' : auto ? `${auto} skipped for you` : 'skip with a tap'}</span></div>`;
+        } else if (this.isShim && this.shimCanAdd && this.shimListenAnalyse) {
+            // Analyse it now, wait on the phone, then play with the ads
+            // skipped (playWithoutAds).
+            h += `<button class="fact ep-noads" data-ep-noads>${icon('cut')}<span>Play without ads</span></button>`;
+        }
+        const small = [ep.chapters?.length > 1 && ep.analysis?.chaptersSource === 'generated' ? 'Chapters by Rhapsode' : '', ep.audioHost?.name ? `Audio from ${ep.audioHost.name}` : ''].filter(Boolean).join(' · ');
+        return h + (small ? `<div class="meta">${esc(small)}</div>` : '');
+    },
     _episodeActionsHtml(item, ep, { played, downloaded, playlistId }) {
-        const icon = (d) => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
-        const btn = (attr, svg, label, cls = '') => `<button class="ep-act${cls}" ${attr}>${svg}<span>${esc(label)}</span></button>`;
-        let h = '<div class="ep-actions">';
+        const btn = (attr, ic, label, cls = '') => `<button type="button" class="act${cls}" ${attr}>${icon(ic)}<span>${esc(label)}</span></button>`;
+        let h = '<div class="acts">';
         if (ep.audioFile?.ino) {
-            h += downloaded
-                ? btn('data-ep-dl-remove', icon('<path d="M12 4v10M7 10l5 5 5-5"/><path d="M5 20h14"/>'), 'Downloaded', ' is-on')
-                : btn('data-ep-dl', icon('<path d="M12 4v10M7 10l5 5 5-5"/><path d="M5 20h14"/>'), 'Download');
+            h += downloaded ? btn('data-ep-dl-remove aria-label="Saved on this phone. Remove the download"', 'saved', 'Saved', ' is-on') : btn('data-ep-dl aria-label="Save on this phone"', 'save', 'Save');
         }
+        h += btn(`data-ep-played aria-pressed="${played}" aria-label="${played ? 'Played. Mark as not played' : 'Mark as played'}"`, 'check', 'Played', played ? ' is-on' : '');
+        h += btn('data-ep-playlist', 'plus', 'Playlist');
+        h += btn('data-ep-next', 'queue', 'Play next');
         if (ep.archiveState === 'done') {
-            h += `<button class="ep-act is-on" disabled>${this._storageBadge(ep.audioFile?.storage)}<span>On ${esc(ep.audioFile?.storage?.name || 'pCloud')}</span></button>`;
+            h += `<button class="act is-on" disabled>${this._storageBadge(ep.audioFile?.storage)}<span>On ${esc(ep.audioFile?.storage?.name || 'pCloud')}</span></button>`;
         } else if (ep.archiveState === 'queued' || ep.archiveState === 'fetching') {
-            h += btn('disabled', icon('<path d="M7 18h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.1 9.2 4.5 4.5 0 0 0 7 18z"/>'), 'Archiving…', ' busy');
+            h += btn('disabled', 'cloud', 'Archiving…', ' busy');
         } else if (this._canArchiveEp(ep) || (this.isShim && this.shimCanAdd && item.media?.canArchive)) {
-            h += btn('data-ep-archive', icon('<path d="M7 18h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.1 9.2 4.5 4.5 0 0 0 7 18z"/><path d="M12 15v-5M9.5 12.5 12 10l2.5 2.5"/>'), 'Archive');
+            h += btn('data-ep-archive', 'cloud', 'Archive');
         }
-        h += btn('data-ep-played', icon('<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16.5 9.5"/>'), played ? 'Played' : 'Mark played', played ? ' is-on' : '');
-        h += btn('data-ep-playlist', icon('<path d="M4 6h11M4 12h11M4 18h7M18 15v6M15 18h6"/>'), 'Playlist');
         h += '</div>';
-        // Less common, and worded too long for an icon: plain text below.
+        // Words, under the buttons: only when there is something to say.
         const more = [];
         // No "Hide episode" button since 2026-10-21: Joseph never used it
         // and it sat where a stray tap would hit it. The shim still hides
@@ -6557,21 +7515,16 @@ const App = {
         } else if (this.isShim && ep.inLibrary === false) {
             if (this.shimCanAdd) more.push('<button class="text-btn" data-ep-add>Add to the show</button>');
         }
-        // Play without ads (ABS_shim canListenAnalyse): analyse it now, wait
-        // on the phone, then play with the ads skipped (playWithoutAds).
-        if (this.isShim && this.shimCanAdd && this.shimListenAnalyse && !ep.analysis) {
-            more.push('<button class="text-btn ep-noads" data-ep-noads>Play without ads</button>');
-        }
-        if (this.isShim && this.shimCanAdd) {
-            // Hidden while an analysis of the file served now exists (the shim
-            // serves `analysis` only then): a re-run of the same file gives
-            // the same answer. _paintAnalysisState settles it once the state
-            // is in.
-            more.push(`<button class="text-btn" data-ep-analyse${ep.analysis ? ' hidden' : ''}>Analyse now</button><span class="text-muted" data-ep-analysis></span>`);
-        }
-        if (playlistId) more.push('<button class="text-btn" data-ep-unlist>Remove from playlist</button>');
+        if (this.isShim && this.shimCanAdd) more.push('<span class="text-muted" data-ep-analysis></span>');
         if (ep.archiveError) more.push(`<span class="text-muted">Archiving failed: ${esc(ep.archiveError)}</span>`);
         h += '<div class="ep-more" data-ep-more>' + more.join('') + '</div>';
+        // The page's ⋯. Analyse now is hidden while an analysis of the file
+        // served now exists (the shim serves `analysis` only then): a re-run
+        // of the same file gives the same answer. _paintAnalysisState settles
+        // it once the state is in.
+        h += '<div hidden data-page-menu><button data-ep-goshow>Go to the show</button>'
+            + (this.isShim && this.shimCanAdd ? `<button data-ep-analyse data-sub="Find its ads and chapters"${ep.analysis ? ' hidden' : ''}>Analyse now</button>` : '')
+            + (playlistId ? '<button data-ep-unlist>Remove from playlist</button>' : '') + '</div>';
         return h;
     },
 
@@ -6654,7 +7607,8 @@ const App = {
         const touched = () => { s.touchedAt = Date.now(); };
         page.addEventListener('touchmove', touched, { passive: true });
         page.addEventListener('wheel', touched, { passive: true });
-        page.querySelector('[data-ep-show]')?.addEventListener('click', () => this.showItem(item.id));
+        page.querySelectorAll('[data-ep-show], [data-ep-goshow]').forEach(b => b.addEventListener('click', () => this.showItem(item.id)));
+        page.querySelector('[data-ep-next]').addEventListener('click', (e) => this._playNext(item, ep, e.currentTarget));
         page.querySelector('[data-ep-play]').addEventListener('click', () => {
             if (this._isLoadedEpisode(item.id, ep.id)) { Player.toggle(); return; }
             this.playEpisode(item.id, ep.id, ep, item, { queue: s.queue, startAt: s.played ? 0 : undefined });
@@ -6695,18 +7649,8 @@ const App = {
         // Actions.
         page.querySelector('[data-ep-played]').addEventListener('click', async (e) => {
             e.currentTarget.disabled = true;
-            const dur = ep.duration || ep.audioFile?.duration || 0;
-            const body = s.played
-                ? { isFinished: false, progress: 0, currentTime: 0 }
-                : { isFinished: true, progress: 1, currentTime: dur, duration: dur };
             try {
-                const p = await ABS.updateProgress(`${item.id}/${ep.id}`, body);
-                s.progress.set(ep.id, p || { ...body, episodeId: ep.id });
-                // The list's copy of this episode carries its progress too
-                // (ABS_shim), and a redraw overlays it: it must say the same.
-                ep.mediaProgress = s.progress.get(ep.id);
-                this._epProgressLast?.set(ep.id, ep.mediaProgress);
-                this._invalidateTabCache();
+                s.progress.set(ep.id, await this._markEpisode(item, ep, !s.played));
                 this._rerenderEpisodePage(s);
             } catch (err) { alert('Failed: ' + err.message); this._rerenderEpisodePage(s); }
         });
@@ -6739,7 +7683,7 @@ const App = {
         });
         page.querySelector('[data-ep-playlist]').addEventListener('click', (e) => {
             e.currentTarget.disabled = true;
-            this._addToPlaylistUi(page.querySelector('[data-ep-more]'), item.id, ep);
+            this._addToPlaylistUi(page.querySelector('[data-ep-more]'), item.id, ep, item.libraryId || undefined);
         });
         page.querySelector('[data-ep-add]')?.addEventListener('click', async (e) => {
             e.currentTarget.disabled = true;
@@ -6783,6 +7727,24 @@ const App = {
         });
     },
 
+    // Play next: into the queue right after what is playing (its list goes
+    // on after it). With nothing in the player there is nothing to follow.
+    _playNext(item, ep, btn) {
+        const now = Player.item;
+        const said = (t) => { const l = btn.querySelector('span'); l.textContent = t; clearTimeout(btn._t); btn._t = setTimeout(() => { l.textContent = 'Play next'; }, 2500); };
+        if (!now?.episodeId) { this.playEpisode(item.id, ep.id, ep, item); return; }
+        if (this._isLoadedEpisode(item.id, ep.id)) { said('Playing now'); return; }
+        const p = this._epPage?.progress?.get(ep.id);
+        const entry = { libraryItemId: item.id, episodeId: ep.id, episode: ep, libraryItem: item, startAt: p && !p.isFinished ? p.currentTime || 0 : 0 };
+        this._playedHere?.delete(ep.id);
+        if (this._queue?.items[this._queue.index]?.episodeId === now.episodeId) {
+            const q = this._queue;
+            q.items = q.items.filter((x, i) => i <= q.index || x.episodeId !== ep.id);
+            q.items.splice(q.index + 1, 0, entry);
+        } else this._queue = { items: [{ libraryItemId: now.id, episodeId: now.episodeId }, entry], index: 0 };
+        said('Added');
+    },
+
     // Go to `t` in the page's episode: a seek when it's the one in the
     // player, else play it from there (no intro skip: you asked for here).
     _epSeek(s, t) {
@@ -6804,19 +7766,22 @@ const App = {
         const gt = loaded ? Player.getGlobalTime() : null;
         const dur = loaded ? Player.getTotalDuration() : 0;
 
-        const label = !loaded ? s.idleLabel : playing ? 'Pause' : dur ? `Resume · ${formatTime(Math.max(0, dur - gt))} left` : 'Resume';
+        const at = loaded ? gt : s.played ? s.dur : s.at, len = (loaded && dur) || s.dur;
+        const label = !loaded ? s.idleLabel : playing ? 'Pause' : gt > 1 ? 'Resume' : 'Play';
         if (label !== s.label || force) {
             s.label = label;
             const btn = page.querySelector('[data-ep-play]');
             btn.querySelector('[data-ep-play-label]').textContent = label;
             btn.classList.toggle('is-playing', playing);
         }
+        const say = (sel, txt) => { const el = page.querySelector(sel); if (el.textContent !== txt) el.textContent = txt; };
+        say('[data-ep-in]', s.played && !loaded ? 'Played' : at > 1 ? `${formatTime(at)} in` : 'Not started');
+        say('[data-ep-left]', !len ? '' : s.played && !loaded ? fmtDur(len) : `${fmtDur(Math.max(0, len - at))}${at > 1 ? ' left' : ''}`);
+        const pct = len > 0 ? Math.min(100, Math.max(0, (at / len) * 100)).toFixed(2) + '%' : '0%';
+        if (pct !== s.barPct) { s.barPct = pct; page.querySelector('[data-ep-bar]').style.width = pct; }
         const nowBtn = page.querySelector('[data-ep-now]');
         nowBtn?.classList.toggle('hidden', !(loaded && s.tab === 'transcript' && s.cueStarts));
         if (!loaded) return;
-
-        const pct = dur > 0 ? Math.min(100, Math.max(0, (gt / dur) * 100)).toFixed(2) + '%' : '0%';
-        if (pct !== s.barPct) { s.barPct = pct; page.querySelector('[data-ep-bar]').style.width = pct; }
 
         if (s.chapters.length > 1) {
             const i = s.chapters.findIndex(c => gt >= c.start && gt < c.end);
@@ -7022,6 +7987,7 @@ const App = {
                 const r = await this._shimCall(`/api/admin/items/${encodeURIComponent(itemId)}${files ? '?deleteFiles=1' : ''}`, { method: 'DELETE' });
                 close();
                 this._invalidateTabCache();
+                this._listenDrop(itemId);
                 this.switchTab(this.currentTab);
                 if (r && r.reason) alert(r.reason);
             } catch (e) {
@@ -7042,7 +8008,16 @@ const App = {
     // overlay lists the shows stored here that you don't follow ("On this
     // server"). This replaced the podcast library's "+" Add screen
     // (2026-10-18, Joseph: "It should automatically search podcasts").
-    _dirSearchOn() { return this.isShim && this.shimCanSubscribe && this.currentMediaType === 'podcast'; },
+    _canFindPodcasts() { return !!this._dirLibIn(this.libraries); },
+    // The podcast library a find goes into, among `libs`: the one showing,
+    // else the first. null where the directory can't be used.
+    _dirLibIn(libs) {
+        if (!this.isShim || !this.shimCanSubscribe) return null;
+        const pods = libs.filter(l => l.mediaType === 'podcast');
+        const lib = pods.find(l => l.id === this.currentLibraryId) || pods[0];
+        if (lib) this._dirLibId = lib.id;
+        return lib || null;
+    },
 
     // Apple rate-limits per IP (about 20 calls a minute), so a term's answer
     // is kept for ten minutes: going back to the search, or typing the same
@@ -7111,7 +8086,7 @@ const App = {
     _podServerShows: null, // { libraryId, at, shows }
     async _loadServerShows() {
         if (!this.isShim || !this.shimFollows) return null;
-        const libId = this.currentLibraryId;
+        const libId = this._dirLibId;
         const c = this._podServerShows;
         if (c && c.libraryId === libId && Date.now() - c.at < 60000) return c.shows;
         try {
@@ -7176,7 +8151,7 @@ const App = {
             // An older shim without the stored-shows list: the caller's own
             // list says what they follow.
             try {
-                const t = await ABS.request(`/api/libraries/${this.currentLibraryId}/podcast-titles`);
+                const t = await ABS.request(`/api/libraries/${this._dirLibId}/podcast-titles`);
                 followed = new Set((t?.podcasts || []).map(p => this._feedKey(p.feedUrl)).filter(Boolean));
             } catch { followed = new Set(); }
             if (el._searchToken !== token) return;
@@ -7193,13 +8168,18 @@ const App = {
         });
         let html = '';
         if (onServer.length) html += '<div class="section-title">On this server</div><ul class="tracklist">' + onServer.map((s, i) => this._serverShowRow(s, i)).join('') + '</ul>';
-        if (dirRows.length) html += '<div class="section-title">Podcast directory</div><ul class="tracklist">' + dirRows.map((r, i) => this._dirResultRow(r, i, followed.has(this._feedKey(r.feedUrl)))).join('') + '</ul>';
+        // Searching every library, the directory is the last thing you meant:
+        // its first few, and the rest on a tap.
+        const few = opts.some && dirRows.length > 6 && !el._dirAll;
+        if (dirRows.length) html += `<div class="section-title">Podcast directory</div><ul class="tracklist${few ? ' few' : ''}">` + dirRows.map((r, i) => this._dirResultRow(r, i, followed.has(this._feedKey(r.feedUrl)))).join('') + '</ul>'
+            + (few ? `<button class="text-btn rows-more" data-dir-all>Show all ${dirRows.length}</button>` : '');
         if (!html) {
             const nothingAbove = !box.previousElementSibling;
             html = error ? `<div class="empty-state">Couldn't search the podcast directory: ${esc(error.message)}</div>`
                 : nothingAbove ? '<div class="empty-state">No results</div>' : '';
         }
         box.innerHTML = html;
+        box.querySelector('[data-dir-all]')?.addEventListener('click', (e) => { box.querySelector('.few').classList.remove('few'); e.currentTarget.remove(); });
         this._bindFindRows(box, { dir: dirRows, server: onServer });
     },
 
@@ -7207,7 +8187,7 @@ const App = {
     // don't follow, one tap to look, one to follow.
     async _renderServerBrowse(el) {
         const token = el._searchToken = (el._searchToken || 0) + 1;
-        el.innerHTML = '<div class="pod-find-status text-muted">Search your podcasts and the podcast directory, or paste a feed URL.</div>';
+        el.innerHTML = `<div class="pod-find-status text-muted">${this._searchLibs(null).some(l => l.mediaType !== 'podcast') ? 'Books, shows, episodes, authors and series; the podcast directory too.' : 'Your podcasts, and the podcast directory.'} Or paste a feed URL.</div>`;
         const server = await this._loadServerShows();
         if (el._searchToken !== token) return;
         const shows = (server || []).filter(s => !s.following);
@@ -7265,7 +8245,7 @@ const App = {
 
     _podCreateBody(r, follow) {
         return {
-            libraryId: this.currentLibraryId,
+            libraryId: this._dirLibId,
             ...(follow ? {} : { follow: false }),
             media: {
                 metadata: {
@@ -7306,13 +8286,16 @@ const App = {
     // that asks Apple nothing). Any tab switch forgets it.
     _searchReopen: null, // { query, depth }
     _openFromSearch(open) {
-        const overlay = !document.getElementById('search-overlay').classList.contains('hidden');
-        const q = (overlay ? document.getElementById('search-input') : document.getElementById('inline-search-input'))?.value.trim() || '';
+        // The Search tab keeps its own words and results; only a search
+        // pulled down over a page has to be made again.
+        const inline = this._inlineSearching;
+        const q = inline ? document.getElementById('inline-search-input').value.trim() : '';
+        if (!inline) this._searchY = document.getElementById('search-results').scrollTop;
         // The depth before the page opens: not every page pushes its level
         // before its first await. Set after open(), which may switch tabs
         // (an episode of another library), and a switch would clear it.
         const depth = this.navStack.length;
-        this.hideSearch();
+        this._foldInlineSearch();
         open();
         this._searchReopen = q ? { query: q, depth } : null;
     },
@@ -7597,18 +8580,8 @@ const App = {
         }
         this.hideSettings();
         if (!document.getElementById('fs-player')?.classList.contains('hidden')) this.closeFullscreen();
-        // Shows live in a podcast library. A tap while an audiobook library
-        // is showing switches to the show's, so Back lands on its Home and
-        // not on a shelf of books.
-        const lib = show?.libraryId && (this.libraries || []).find(l => l.id === show.libraryId);
-        if (lib && lib.mediaType === 'podcast' && this.currentMediaType !== 'podcast') {
-            this.currentLibraryId = lib.id;
-            try { localStorage.setItem('pholia_library', lib.id); } catch {}
-            const sel = document.getElementById('library-select');
-            if (sel) sel.value = lib.id;
-            this.updateMediaType();
-            this.switchTab('home');
-        }
+        // The page opens over whatever was showing, and Back returns there:
+        // no library has to be switched to for it since Listen shows them all.
         // No episode: "Archive all" is done, and the show is what to see.
         if (!t.episodeId) this.showItem(t.libraryItemId);
         else if (show && ep) this.showEpisode(show, ep);
@@ -8035,8 +9008,8 @@ const App = {
         document.getElementById('setting-keep-played').checked = localStorage.getItem('pholia_keep_played_episodes') === 'true';
         document.getElementById('setting-autoplay-next').checked = localStorage.getItem('pholia_autoplay_next') !== 'false';
         document.getElementById('setting-auto-rewind').checked = localStorage.getItem('pholia_auto_rewind') !== 'false';
-        document.getElementById('setting-bar-episode').value = localStorage.getItem('pholia_bar_episode') === 'whole' ? 'whole' : 'chapter';
-        document.getElementById('setting-bar-book').value = localStorage.getItem('pholia_bar_book') === 'whole' ? 'whole' : 'chapter';
+        document.getElementById('setting-bar-episode').value = Player.barSetting('episode');
+        document.getElementById('setting-bar-book').value = Player.barSetting('book');
         document.getElementById('setting-hide-collections').checked = localStorage.getItem('pholia_hide_collections') === 'true';
         const swExp = localStorage.getItem('pholia_sw_experimental') === 'true';
         document.getElementById('setting-sw-experimental').checked = swExp;
@@ -8247,6 +9220,69 @@ const App = {
         }
     },
 
+    // ── Downloads (the arrow at the top of a tab) ──
+    // What is on this phone: whole books and episodes first, then what
+    // playing has cached part of. Settings keeps its plain list with sizes.
+    async showDownloads() {
+        this.pushNav('Downloads', () => this.showDownloads());
+        const level = this.navStack[this.navStack.length - 1];
+        const here = () => this.navStack[this.navStack.length - 1] === level;
+        this.showLoading();
+        const [items, whole] = await Promise.all([Offline.listDownloaded().catch(() => []), Offline.fullyDownloaded().catch(() => [])]);
+        if (!here()) return;
+        const wholeIds = new Set(whole.map(i => Offline.oid(i)));
+        const sizes = new Map();
+        await Promise.all(items.map(async i => sizes.set(Offline.oid(i), await Offline.bookSize(i).catch(() => 0))));
+        if (!here()) return;
+        const total = [...sizes.values()].reduce((a, b) => a + b, 0);
+        const row = (i) => {
+            const m = i.media?.metadata || {}, oid = Offline.oid(i);
+            return `<li class="tracklist-item episode-row dl-row" data-item-id="${esc(i.id)}" data-episode-id="${esc(i.episodeId || '')}" data-oid="${esc(oid)}"><div class="episode-main">`
+                + `<button class="tracklist-play episode-open"><img class="ep-cover" src="${ABS.coverUrl(i.id)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">`
+                + `<span class="tracklist-title"><span class="episode-title">${esc(m.title || 'Unknown')}</span><span class="text-muted ep-meta"><span class="ep-meta-in">${m.authorName ? `<span class="ep-bit">${esc(m.authorName)}</span>` : ''}<span class="ep-bit">${formatBytes(sizes.get(oid) || 0)}</span></span></span></span></button>`
+                + `<button class="text-btn dl-remove" aria-label="Remove ${esc(m.title || '')} from this phone">Remove</button>${this._ringHtml(false)}</div></li>`;
+        };
+        const saved = items.filter(i => wholeIds.has(Offline.oid(i))), part = items.filter(i => !wholeIds.has(Offline.oid(i)));
+        let h = '<div class="dl-page">';
+        if (!items.length) h += '<div class="empty-state stacked"><b>Nothing on this phone yet</b><span>Save a book or an episode from its page and it plays with no signal.</span></div>';
+        else {
+            h += `<p class="sec-none">${formatBytes(total)} on this phone. <button class="text-btn" data-dl-clear>Remove all</button></p>`;
+            if (saved.length) h += `<h3 class="sec">Saved</h3><ul class="rows">${saved.map(row).join('')}</ul>`;
+            if (part.length) h += `<h3 class="sec">Partly, from playing</h3><ul class="rows">${part.map(row).join('')}</ul>`;
+        }
+        this.setContent(h + '</div>');
+        const page = document.querySelector('#content .dl-page');
+        const again = () => { this._invalidateHomeCache(); if (here()) this.goBackTo(level); };
+        page.querySelector('[data-dl-clear]')?.addEventListener('click', async (e) => {
+            if (!confirm(`Remove all ${items.length} cached download${items.length === 1 ? '' : 's'}?`)) return;
+            e.target.disabled = true; e.target.textContent = 'Removing…';
+            for (const i of items) await Offline.deleteBook(i);
+            again();
+        });
+        page.querySelectorAll('.dl-row').forEach(li => {
+            const item = items.find(i => Offline.oid(i) === li.dataset.oid);
+            li.querySelector('.dl-remove').addEventListener('click', async (e) => {
+                e.target.disabled = true; e.target.textContent = 'Removing…';
+                await Offline.deleteBook(item);
+                again();
+            });
+            li.querySelector('.episode-open').addEventListener('click', () => {
+                if (!item.episodeId) { this.pushNav(item.media?.metadata?.title || 'Book', () => this.showBookDetail(item)); this.showBookDetail(item); }
+                else this.openEpisodeById(item.id, item.episodeId);
+            });
+            li.querySelector('.episode-playbtn').addEventListener('click', () => {
+                if (Player.item?.id === item.id && (Player.item.episodeId || '') === (item.episodeId || '')) { if (Player.isPlaying) Player.pause(); else Player.play(); return; }
+                if (item.episodeId) this.playEpisode(item.id, item.episodeId); else this.quickPlay(item.id);
+            });
+        });
+        this.paintPlayingEpisode();
+    },
+    // Draw the level on top again, in place.
+    goBackTo(level) {
+        this._navRestoring = true;
+        try { level.render(); } finally { this._navRestoring = false; }
+    },
+
     async renderDownloadsList() {
         const list = document.getElementById('downloads-list');
         const clearBtn = document.getElementById('downloads-clear');
@@ -8322,9 +9358,10 @@ const App = {
         if (!Player.item) return;
         document.getElementById('fs-player').classList.remove('hidden');
         document.body.classList.add('fs-open');
-        document.getElementById('fs-cover-wrap').classList.remove('is-flipped');
-        this._renderFsFileInfo();
-        this._renderFsDescription();
+        this._renderFsDetails();
+        this._layoutFsCover();
+        this.paintSleep();
+        this._paintDoze();
         Player.updateUI();
     },
 
@@ -8377,10 +9414,60 @@ const App = {
             : '<dt style="grid-column:1/-1;color:var(--text-muted);font-style:italic">No file info available</dt>';
     },
 
+    // The card behind the cover: what is playing, its notes, the file.
+    _renderFsDetails() {
+        const item = Player.item;
+        if (!item) return;
+        this._fsDetailsFor = item;
+        const isEp = !!item.episodeId;
+        document.getElementById('fs-details-title').textContent = isEp ? 'About this episode' : 'About this book';
+        document.getElementById('fs-open-page').textContent = isEp ? 'Open the episode page ›' : 'Open the book page ›';
+        this._renderFsAbout();
+        this._renderFsFileInfo();
+        this._renderFsDescription();
+    },
+
+    _renderFsAbout() {
+        const item = Player.item, md = item?.media?.metadata || {};
+        const rows = [];
+        const add = (k, v, cls = '', id = '') => { if (v) rows.push(`<dt>${k}</dt><dd${cls ? ` class="${cls}"` : ''}${id ? ` id="${id}"` : ''}>${esc(String(v))}</dd>`); };
+        if (item.episodeId) {
+            add('Show', md.podcastTitle || md.authorName);
+            if (md.publishedAt) add('Published', new Date(md.publishedAt).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' }));
+        } else {
+            // An expanded item has the lists, a minified one the joined names.
+            const names = (l) => Array.isArray(l) ? l.map(x => typeof x === 'string' ? x : x?.name).filter(Boolean).join(', ') : '';
+            add('Author', md.authorName || names(md.authors));
+            add('Read by', md.narratorName || names(md.narrators));
+            add('Series', md.seriesName || names(md.series));
+            add('Published', md.publishedYear);
+        }
+        if (Player.chapters?.length) add(item.episodeId ? 'Parts' : 'Chapters', Player.chapters.length);
+        const gt = Player.getGlobalTime(), dur = Player.getTotalDuration();
+        add('Progress', `${dur > 0 ? Math.round((gt / dur) * 100) : 0}% · ${formatTime(gt)} of ${formatTime(dur)}`, '', 'fs-about-progress');
+        const plan = Player._adPlan();
+        if (plan) {
+            const n = plan.auto.length, all = n + plan.offer.length;
+            add('Ads', !n ? `${all} found, not skipped` : n === all ? `${all} found, skipped for you` : `${all} found, ${n} skipped for you`, 'is-ad');
+        } else if (item.episodeId && item.media.analysis && !item.media.analysis.ads?.length) add('Ads', 'None found');
+        document.getElementById('fs-about-list').innerHTML = rows.join('');
+    },
+
+    // On the chapter line: how many ads go by themselves (Player._adPlan).
+    _paintAdCount(plan) {
+        const el = document.getElementById('fs-ads');
+        const n = plan?.auto.length || 0, all = n + (plan?.offer.length || 0);
+        el.hidden = !all;
+        if (all) {
+            const ads = `ad${all === 1 ? '' : 's'}`;
+            el.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6.5" r="2.7"/><circle cx="6" cy="17.5" r="2.7"/><path d="M8.3 8 20 17M8.3 16 20 7"/></svg>'
+                + (!n ? `${all} ${ads}` : n === all ? `${n} ${ads} skipped` : `${n} of ${all} ads skipped`);
+        }
+        if (document.body.classList.contains('fs-open') && Player.item) this._renderFsAbout();
+    },
+
     _renderFsDescription() {
-        const wrap = document.getElementById('fs-description-wrap');
         const body = document.getElementById('fs-description');
-        const btn = document.getElementById('fs-description-toggle');
         const md = Player.item?.media?.metadata;
         // An episode whose notes came as a snippet: fetch the rest, then draw again.
         if (md?.descriptionTrimmed && Player.item.episodeId) {
@@ -8395,50 +9482,338 @@ const App = {
                 this._renderFsDescription();
             });
         }
-        const desc = md?.description?.trim();
-        if (!desc) { wrap.hidden = true; return; }
-        wrap.hidden = false;
+        const desc = md?.description?.trim() || '';
         // An episode's notes keep their links and timestamps (2026-11-10:
         // LINUX Unplugged's 52 links were flattened to text here, while the
         // episode page showed them). Books stay plain text.
-        const html = Player.item?.episodeId && md.descriptionHtml
+        const html = desc && Player.item?.episodeId && md.descriptionHtml
             ? this._notesHtml(md.descriptionHtml, Player.item.media?.duration || 0) : '';
         body.classList.toggle('is-rich', !!html);
         if (html) body.innerHTML = html;
         else body.textContent = desc;
-        body.classList.add('is-collapsed');
-        btn.textContent = 'Read more';
-        // Show the toggle only if the text actually overflows the collapsed height
-        requestAnimationFrame(() => {
-            const overflows = body.scrollHeight > body.clientHeight + 2;
-            btn.hidden = !overflows;
-            if (!overflows) body.classList.remove('is-collapsed');
-        });
     },
+
     closeFullscreen() {
-        // Leave the player on its first page, or reopening lands on chapters.
-        this.showFsChapters(false);
+        // Leave the player on its cover, or reopening lands on a list.
+        this.showFsStage('cover');
+        this.closeTray();
+        this._toggleFsMenu(false);
+        // A long transcript is thousands of nodes: not kept for a closed player.
+        this._fsTr = null;
+        document.getElementById('fs-transcript').innerHTML = '';
         document.getElementById('fs-player').classList.add('hidden');
         document.body.classList.remove('fs-open');
     },
 
-    // The chapter list keeps its own `hidden` class because Player's tick
-    // reads it to decide whether the rows are worth repainting — don't drop
-    // it in favour of the panel class alone.
-    showFsChapters(open) {
-        const fs = document.getElementById('fs-player');
-        const list = document.getElementById('fs-chapter-list');
-        const panel = document.getElementById('fs-chapters-panel');
-        fs.classList.toggle('chapters-open', !!open);
-        panel.setAttribute('aria-hidden', open ? 'false' : 'true');
-        document.getElementById('fs-view-cover').setAttribute('aria-pressed', String(!open));
-        document.getElementById('fs-view-chapters').setAttribute('aria-pressed', String(!!open));
-        list.classList.toggle('hidden', !open);
-        if (open) this.renderFsChapters();
+    // The page of what is playing: the episode's (on a tab) or the book's.
+    _openPlayingPage(tab) {
+        const it = Player.item;
+        if (!it) return;
+        this.closeFullscreen();
+        if (it.episodeId) this.openEpisodeById(it.id, it.episodeId, { tab });
+        else this.showItem(it.id);
     },
 
-    // Drag the chapter page in and out with your finger, like turning a page
-    // or switching desktops: the panel tracks the touch 1:1 and settles to
+    _playingLibraryName() {
+        const libs = this.libraries || [];
+        return (libs.find(l => l.id === Player.item?.libraryId) || libs.find(l => l.id === this.currentLibraryId))?.name || '';
+    },
+
+    _toggleFsMenu(open) {
+        const menu = document.getElementById('fs-menu');
+        if (open === undefined) open = menu.hidden;
+        if (open === !menu.hidden) return;
+        menu.hidden = !open;
+        document.getElementById('fs-more').setAttribute('aria-expanded', String(open));
+        if (!open) return;
+        const isEp = !!Player.item?.episodeId;
+        const acts = [['details', isEp ? 'About this episode' : 'About this book'], ['page', isEp ? 'Open the episode page' : 'Open the book page']];
+        if (this._fsHasTranscript()) acts.push(['transcript', 'Transcript on its page']);
+        if (document.querySelector('#fs-author .author-link')) acts.push(['by', isEp ? 'Go to the show' : 'Go to the author']);
+        menu.innerHTML = acts.map(([a, t]) => `<button type="button" data-act="${a}">${t}</button>`).join('');
+    },
+
+    // ── The player's stage: the cover, or a list in its place ──
+    // Fit the cover to the room above the title, and work out the move that
+    // puts it in the corner (style.css .fs-cover-wrap: a transform, so the
+    // art itself is never laid out again while it moves).
+    _layoutFsCover() {
+        const area = document.getElementById('fs-cover-area'), wrap = document.getElementById('fs-cover-wrap');
+        const W = area.clientWidth, H = area.clientHeight;
+        if (!W || !H) return;
+        const ar = parseFloat(wrap.style.getPropertyValue('--cover-ar')) || 1;
+        // A square is drawn smaller than a tall cover, or it would touch both sides.
+        const h = Math.max(60, Math.min(H - 24, (W - 40) / ar, 460, ar > 0.9 ? Math.min(W * 0.84, 400) / ar : 460));
+        const w = h * ar;
+        const small = Math.min(60, 74 / ar), k = small / h;   // a very wide cover stays 74 px wide
+        wrap.style.setProperty('--cw', w.toFixed(1) + 'px');
+        wrap.style.setProperty('--cx', (20 - (W - w) / 2).toFixed(1) + 'px');
+        wrap.style.setProperty('--cy', (2 + (60 - small) / 2 - (H - h) / 2).toFixed(1) + 'px');
+        wrap.style.setProperty('--cs', k.toFixed(5));
+        document.getElementById('fs-stage').style.setProperty('--head-x', (20 + w * k + 14).toFixed(1) + 'px');
+    },
+
+    // The list showing in the cover's place, or null.
+    _fsPaneOpen() {
+        const fs = document.getElementById('fs-player');
+        return fs.classList.contains('pane-open') ? fs.dataset.pane : null;
+    },
+
+    // 'cover', 'chapters', 'transcript' or 'queue'. The chapter list keeps
+    // its own `hidden` class because Player's tick reads it to decide whether
+    // the rows are worth repainting — don't drop it for the player's class.
+    showFsStage(name, opts = {}) {
+        const fs = document.getElementById('fs-player');
+        const open = name !== 'cover';
+        if (open) {
+            this.showFsDetails(false);
+            if (!opts.swipe) fs.classList.remove('by-swipe');
+            fs.dataset.pane = name;
+        }
+        fs.classList.toggle('pane-open', open);
+        document.getElementById('fs-panel').setAttribute('aria-hidden', String(!open));
+        for (const p of ['chapters', 'transcript', 'queue']) document.getElementById(`fs-view-${p}`).setAttribute('aria-pressed', String(name === p));
+        document.getElementById('fs-chapter-list').classList.toggle('hidden', name !== 'chapters');
+        if (name === 'chapters') this.renderFsChapters();
+        if (name === 'transcript') this._loadFsTranscript();
+        if (name === 'queue') { this._fsQueueKey = null; this._paintFsQueue(); }
+        this._labelFsCover();
+    },
+    showFsChapters(open) { this.showFsStage(open ? 'chapters' : 'cover'); },
+
+    showFsDetails(open) {
+        const fs = document.getElementById('fs-player');
+        if (fs.classList.contains('details-open') === !!open) return;
+        fs.classList.toggle('details-open', !!open);
+        const card = document.getElementById('fs-details');
+        card.setAttribute('aria-hidden', String(!open));
+        if (open) card.scrollTop = 0;
+    },
+
+    _labelFsCover() {
+        const label = this._fsPaneOpen() ? 'Back to the cover' : Player.sleepActive() ? '5 more minutes' : 'Show file details';
+        const el = document.getElementById('fs-cover-wrap');
+        if (el.getAttribute('aria-label') !== label) el.setAttribute('aria-label', label);
+    },
+
+    // On the player's tick (Player.updateUI).
+    _paintFsStage() {
+        if (!document.body.classList.contains('fs-open')) return;
+        // A queue can move to the next episode with the player open.
+        if (this._fsDetailsFor !== Player.item) this._renderFsDetails();
+        const pane = this._fsPaneOpen();
+        if (pane === 'transcript') {
+            if (!this._fsHasTranscript()) this.showFsStage('cover');
+            else if (this._fsTr?.item !== Player.item) this._loadFsTranscript();
+            else this._paintFsTranscript();
+        } else if (pane === 'queue') this._paintFsQueue();
+    },
+
+    // ── Transcript stage (an episode that has one) ──
+    _fsHasTranscript() {
+        const m = Player.item?.episodeId && this.isShim ? Player.item.media : null;
+        return !!(m && (m.transcripts?.length || m.analysis?.transcriptSource === 'whisper'));
+    },
+    async _loadFsTranscript() {
+        const item = Player.item, el = document.getElementById('fs-transcript');
+        if (this._fsTr?.item === item && !this._fsTr.failed) { this._paintFsTranscript(true); return; }
+        const s = this._fsTr = { item, cueStarts: null, cueIdx: -2, touchedAt: 0 };
+        document.getElementById('fs-player').classList.remove('has-cues');
+        el.innerHTML = '<div class="text-muted">Loading the transcript…</div>';
+        let t, analysis;
+        try {
+            [t, analysis] = await Promise.all([this._fetchTranscript(item.id, item.episodeId), this._analysisFor(item, item.media.analysis)]);
+        } catch (e) {
+            if (this._fsTr !== s) return;
+            s.failed = true;   // told once; pressing Transcript again asks again
+            el.innerHTML = `<div class="text-muted">${esc(/transcript/i.test(e.message) ? e.message : "Couldn't load the transcript: " + e.message)}</div>`;
+            return;
+        }
+        if (this._fsTr !== s) return;
+        el.innerHTML = this._transcriptHtml(t, { dynamicAds: item.media.dynamicAds }, analysis);
+        s.cueStarts = t.format === 'cues' ? t.cues.map(c => c.start) : null;
+        document.getElementById('fs-player').classList.toggle('has-cues', !!s.cueStarts);
+        this._paintFsTranscript(true);
+    },
+    // The paragraph being spoken, kept in view unless the list was touched in
+    // the last 8 s (the episode page's rule, _paintEpisodePage).
+    _paintFsTranscript(force = false) {
+        const s = this._fsTr;
+        if (!s?.cueStarts) return;
+        const gt = Player.getGlobalTime();
+        let lo = 0, hi = s.cueStarts.length;
+        while (lo < hi) { const mid = (lo + hi) >> 1; if (s.cueStarts[mid] <= gt) lo = mid + 1; else hi = mid; }
+        const i = lo - 1;
+        if (i === s.cueIdx && !force) return;
+        s.cueIdx = i;
+        const list = document.getElementById('fs-transcript');
+        list.querySelector('.tr-cue.is-now')?.classList.remove('is-now');
+        const el = i >= 0 ? list.querySelector(`.tr-cue[data-cue="${i}"]`) : null;
+        if (!el) return;
+        el.classList.add('is-now');
+        if (!force && Date.now() - s.touchedAt < 8000) return;
+        // By hand: scrollIntoView would scroll the clipped stage too.
+        const top = list.scrollTop + el.getBoundingClientRect().top - list.getBoundingClientRect().top - (list.clientHeight - el.offsetHeight) / 2;
+        list.scrollTo({ top, behavior: force || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    },
+    _wireFsTranscript() {
+        const list = document.getElementById('fs-transcript');
+        const touched = () => { if (this._fsTr) this._fsTr.touchedAt = Date.now(); };
+        for (const ev of ['touchstart', 'touchmove', 'wheel']) list.addEventListener(ev, touched, { passive: true });
+        list.addEventListener('click', (e) => {
+            if (this._fsDragged) { this._fsDragged = false; return; }
+            const cue = e.target.closest('.tr-cue');
+            const t = cue && this._fsTr?.cueStarts?.[Number(cue.dataset.cue)];
+            if (t == null || window.getSelection?.()?.toString()) return;
+            this._fsTr.touchedAt = 0;
+            Player.loadTime(t, 'fs-transcript');
+        });
+        document.getElementById('fs-now').addEventListener('click', () => {
+            if (this._fsTr) this._fsTr.touchedAt = 0;
+            this._paintFsTranscript(true);
+        });
+    },
+
+    // ── Up next: what follows in the queue (_nextQueued's own rules) ──
+    _paintFsQueue() {
+        const q = this._queue, item = Player.item, el = document.getElementById('fs-queue');
+        const inQueue = !!item?.episodeId && q?.items[q.index]?.episodeId === item.episodeId;
+        const stops = Player.sleepEndOfChapter || Player.sleepEndOfEpisode;
+        const key = `${item?.id}|${item?.episodeId || ''}|${inQueue ? q.index + '/' + q.items.length : ''}|${!!stops}|${this._playedHere?.size || 0}`;
+        if (key === this._fsQueueKey) return;
+        this._fsQueueKey = key;
+        const rows = inQueue ? q.items.map((it, i) => ({ it, i })).filter(({ it, i }) => i > q.index && !this._playedHere?.has(it.episodeId)) : [];
+        if (!rows.length) {
+            el.innerHTML = `<div class="text-muted">${item?.episodeId
+                ? 'Nothing after this one. Play an episode from a show or a playlist and the rest of the list follows it here.'
+                : 'Nothing after this book. Podcast episodes played from a show or a playlist line up here.'}</div>`;
+            return;
+        }
+        el.innerHTML = (stops ? '<div class="text-muted tr-note">The sleep timer stops before these.</div>' : '')
+            + rows.map(({ it, i }) => {
+                const show = it.libraryItem?.media?.metadata?.title || '';
+                const dur = it.episode?.duration || it.episode?.audioFile?.duration || 0;
+                return `<button type="button" class="fs-q-row" data-q="${i}"><img src="${esc(ABS.coverUrl(it.libraryItemId))}" alt="" loading="lazy">`
+                    + `<span><b>${esc(it.episode?.title || 'Episode')}</b><small>${esc([show, dur ? formatTime(dur) : ''].filter(Boolean).join(' · '))}</small></span></button>`;
+            }).join('');
+    },
+
+    // ── Trays ──
+    _tray: null,
+    openTray(name) {
+        if (!Player.item) return;
+        this.closeTray();
+        this._tray = name;
+        if (name === 'speed') {
+            const now = Player.audio.playbackRate || 1;
+            document.getElementById('speed-tray').innerHTML = '<div class="tray-row">' + [...document.getElementById('setting-speed').options].map(o =>
+                `<button type="button" data-speed="${o.value}" class="${Number(o.value) === now ? 'sel' : ''}" aria-pressed="${Number(o.value) === now}">${o.value}×</button>`).join('') + '</div>';
+        } else {
+            this._paintSleepTray();
+            // The stop times move with the clock and the playhead.
+            this._trayTick = setInterval(() => this._paintSleepTray(), 1000);
+        }
+        const el = document.getElementById(`${name}-tray`);
+        el.classList.add('open');
+        el.setAttribute('aria-hidden', 'false');
+        document.getElementById('tray-scrim').classList.remove('hidden');
+        document.body.classList.add('tray-open');
+    },
+    closeTray() {
+        if (!this._tray) return;
+        const el = document.getElementById(`${this._tray}-tray`);
+        this._tray = null;
+        clearInterval(this._trayTick);
+        el.classList.remove('open');
+        el.setAttribute('aria-hidden', 'true');
+        document.getElementById('tray-scrim').classList.add('hidden');
+        document.body.classList.remove('tray-open');
+    },
+    // Each choice says when it would stop. Minutes are minutes on the clock
+    // whatever the speed; the end of a chapter or an episode comes sooner at
+    // 1.5× (Player.secondsUntil). "Chapter after" is a book's, "End of
+    // episode" a podcast's.
+    _paintSleepTray() {
+        const isEp = !!Player.item?.episodeId;
+        const clock = (secs) => new Date(Date.now() + secs * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        document.getElementById('sleep-more5').hidden = !Player.sleepActive();
+        for (const b of document.querySelectorAll('#sleep-tray [data-sleep]')) {
+            const v = b.dataset.sleep, on = Player.sleepChoice != null && v === String(Player.sleepChoice);
+            b.classList.toggle('sel', on);
+            b.setAttribute('aria-pressed', String(on));
+            if (v === 'off') continue;
+            let secs = parseFloat(v) * 60;
+            if (isNaN(secs)) {
+                const at = v === 'episode' && !isEp || v === 'chapter2' && isEp ? null : Player.sleepPoint(v);
+                b.hidden = at == null;
+                if (at == null) continue;
+                secs = Player.secondsUntil(at);
+            }
+            if (on) secs = Player.sleepRemaining();
+            const mins = Math.round(secs / 60);
+            const txt = /^\d/.test(v) ? clock(secs) : `in ${mins < 1 ? 'under a minute' : mins < 60 ? mins + ' min' : Math.floor(mins / 60) + ' h ' + (mins % 60) + ' min'} · ${clock(secs)}`;
+            const small = b.querySelector('small');
+            if (small.textContent !== txt) small.textContent = txt;
+        }
+    },
+
+    // The timer's state in both players (Player.paintSleep, and its tick).
+    paintSleep() {
+        const on = Player.sleepActive();
+        const txt = on ? formatTime(Player.sleepRemaining()) : 'Sleep';
+        if (this._sleepOn !== on) {
+            this._sleepOn = on;
+            for (const id of ['fs-player', 'player-bar']) document.getElementById(id).classList.toggle('sleep-on', on);
+            document.getElementById('fs-nite-text').textContent = 'Tap the cover for 5 more minutes';
+            if (on) this.showFsDetails(false);
+            this._labelFsCover();
+        }
+        if (this._sleepTxt === txt) return;
+        this._sleepTxt = txt;
+        document.getElementById('fs-sleep-indicator').textContent = txt;
+        if (on) document.getElementById('fs-nite-time').textContent = txt;
+    },
+
+    // "Dozed off?": after a stop by the sleep timer, go back to before you
+    // nodded off. Above the mini player (or alone, when the page was thrown
+    // away overnight) and over the cover; gone at the next play.
+    // On Listen the pick-up card has the same buttons, so no bar there.
+    _paintDoze() {
+        const s = ABS.serverUrl ? Player.sleepStop() : null;
+        if ((s?.at || 0) !== (this._dozeAt || 0)) {
+            this._dozeAt = s?.at || 0;
+            if (this._listenOnScreen()) { this._paintListen(); return; }
+        }
+        for (const id of ['doze-bar', 'fs-doze']) {
+            const el = document.getElementById(id);
+            el.classList.toggle('hidden', !s || (id === 'doze-bar' && this._dozeOnCard()));
+            if (!s) { el.innerHTML = ''; continue; }
+            const at = new Date(s.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+            const loaded = Player.item?.id === s.itemId && (Player.item?.episodeId || null) === s.episodeId;
+            el.innerHTML = '<div class="doze-t"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M20.6 14.6a.8.8 0 0 0-1-.9A7.2 7.2 0 0 1 10.3 4.4a.8.8 0 0 0-.9-1A8.8 8.8 0 1 0 20.6 14.6z"/></svg>'
+                + `<span>Dozed off? Stopped at ${esc(at)}${loaded ? '' : ' · ' + esc(s.title)}</span><button type="button" class="doze-x" data-doze="x" aria-label="Dismiss">×</button></div>`
+                + '<button type="button" data-doze="300">−5 min</button><button type="button" data-doze="900">−15 min</button>'
+                + (s.chapterStart != null ? '<button type="button" data-doze="chapter">Chapter start</button>' : '');
+        }
+    },
+    async _dozeBack(how) {
+        const s = Player.sleepStop();
+        if (!s) return;
+        const t = how === 'chapter' ? s.chapterStart : Math.max(0, s.t - Number(how));
+        if (Player.item?.id === s.itemId && (Player.item.episodeId || null) === s.episodeId) { Player.loadTime(t, 'doze-back'); return; }
+        if (s.episodeId) { this.playEpisode(s.itemId, s.episodeId, null, null, { startAt: t, exact: true }); return; }
+        try {
+            const got = await this._itemForTap(s.itemId, ABS.getItem(s.itemId).catch(() => null));
+            const item = got?.cached || got?.net;
+            if (!item) throw new Error('item unavailable');
+            await Player.startItem(item, t);
+        } catch (e) {
+            console.error('Doze back failed', e);
+        }
+    },
+
+    // Drag the lists in and out with your finger, like turning a page: the
+    // panel tracks the touch 1:1, the cover shrinks with it, and it settles to
     // whichever side it was heading for on release. Two fingers work anywhere
     // in the player; one finger only from the artwork area and the chapters
     // header, because a one-finger horizontal drag over the scrubber is a
@@ -8446,12 +9821,12 @@ const App = {
     //
     // The gesture only engages once movement is clearly horizontal, so a
     // vertical scroll of the artwork or the chapter list still scrolls. While
-    // dragging, the panel gets `.dragging` (transition off, visible even when
-    // closed) plus an inline transform; both are dropped on release so the
-    // CSS class animates the last stretch.
+    // dragging, the player gets `.dragging` (transitions off, the panel visible
+    // even when closed) and the stage an inline --p; both are dropped on
+    // release so the CSS class animates the last stretch.
     _wireFsSwipe() {
         const fs = document.getElementById('fs-player');
-        const panel = document.getElementById('fs-chapters-panel');
+        const stage = document.getElementById('fs-stage');
         const ENGAGE_PX = 12;         // movement before we claim the gesture
         const SETTLE_FRACTION = 0.3;  // dragged this far across, it settles
         const FLICK_PX_PER_MS = 0.8;  // a real flick; a careful drag is far slower
@@ -8482,7 +9857,7 @@ const App = {
             velocity = 0;
             this._fsDragged = false;
             width = fs.clientWidth || 1;
-            wasOpen = fs.classList.contains('chapters-open');
+            wasOpen = !!this._fsPaneOpen();
             base = wasOpen ? 0 : width;
             active = true;
         }, { passive: true });
@@ -8508,8 +9883,12 @@ const App = {
                 if (kind === 'dismiss') {
                     fs.classList.add('dismissing');
                 } else {
-                    panel.classList.add('dragging');
-                    if (!wasOpen) this._prepareFsChapters();   // don't slide in a blank page
+                    if (!wasOpen) {
+                        this.showFsDetails(false);
+                        fs.dataset.pane = 'chapters';
+                        this._prepareFsChapters();   // don't slide in a blank page
+                    }
+                    fs.classList.add('dragging', 'by-swipe');
                 }
             }
             const dt = e.timeStamp - lastT;
@@ -8519,7 +9898,7 @@ const App = {
             if (kind === 'dismiss') {
                 fs.style.transform = 'translateX(' + Math.max(0, dx) + 'px)';
             } else {
-                panel.style.transform = 'translateX(' + Math.max(0, Math.min(width, base + dx)) + 'px)';
+                stage.style.setProperty('--p', (1 - Math.max(0, Math.min(width, base + dx)) / width).toFixed(4));
             }
             if (e.cancelable) e.preventDefault();
         }, { passive: false });
@@ -8557,9 +9936,9 @@ const App = {
 
             const x = Math.max(0, Math.min(width, base + dx));
             const open = flick ? velocity < 0 : x < width * (1 - SETTLE_FRACTION);
-            panel.classList.remove('dragging');
-            panel.style.transform = '';
-            this.showFsChapters(open);
+            fs.classList.remove('dragging');
+            stage.style.removeProperty('--p');
+            this.showFsStage(open ? fs.dataset.pane : 'cover', { swipe: true });
         };
         fs.addEventListener('touchend', end, { passive: true });
         fs.addEventListener('touchcancel', end, { passive: true });
@@ -8585,7 +9964,7 @@ const App = {
         const ENGAGE_PX = 12;
         const BACK_SETTLE = 0.3;      // fraction of the width that commits the back
         const FLICK_PX_PER_MS = 0.8;
-        const BAR_H = 56;             // the bar's height when fully open
+        const BAR_H = 60;             // the bar's height when fully open
 
         let startX = 0, startY = 0, lastX = 0, lastT = 0, velocity = 0;
         let width = 1, baseH = 0, mode = null, active = false;
@@ -8721,6 +10100,8 @@ const App = {
         const bar = document.getElementById('inline-search');
         const input = document.getElementById('inline-search-input');
         const run = debounce((v) => {
+            // Folded while this waited (a tab was tapped): too late.
+            if (input.value !== v) return;
             if (!v || v.length < 2) { if (this._inlineSearching) this._restoreAfterInlineSearch(); return; }
             this._inlineSearching = true;
             this.doSearch(v, document.getElementById('content'));
@@ -8745,10 +10126,41 @@ const App = {
         this._restoreAfterInlineSearch();
     },
 
+    // What the pulled-down search stood in for, drawn again: the tab, or
+    // the page it was pulled down over (which used to fall back to the tab).
     _restoreAfterInlineSearch() {
         if (!this._inlineSearching) return;
         this._inlineSearching = false;
-        this.switchTab(this.currentTab);
+        const top = this.navStack[this.navStack.length - 1];
+        if (!top?.render) {
+            // The bar itself stays as it is (× empties it, and typing goes on).
+            this._keepInline = true;
+            try { this.switchTab(this.currentTab); } finally { this._keepInline = false; }
+            return;
+        }
+        this._navRestoring = true;
+        try { top.render(); } finally { this._navRestoring = false; }
+    },
+    // Put the bar away without drawing anything: something else is about to.
+    _foldInlineSearch() {
+        if (this._keepInline) return;
+        this._inlineSearching = false;
+        const input = document.getElementById('inline-search-input');
+        if (input.value) { input.value = ''; input.parentElement.classList.remove('has-value'); }
+        const bar = document.getElementById('inline-search');
+        bar.classList.remove('settling');
+        bar.style.height = '0px';
+    },
+    // Back out of something it found: the bar open again, with its words.
+    _reopenInlineSearch(query) {
+        const input = document.getElementById('inline-search-input');
+        input.value = query;
+        input.parentElement.classList.add('has-value');
+        document.getElementById('inline-search').style.height = '60px';
+        this._inlineSearching = true;
+        this._pageChange = 0;
+        this._topIfNewPage(document.getElementById('content'));
+        this.doSearch(query, document.getElementById('content'), { now: true });
     },
 
     // Render the chapter rows without moving the panel — used mid-drag so the
@@ -8761,12 +10173,55 @@ const App = {
     // What the chapter list on screen was drawn for (Player.updateUI).
     _fsChaptersKey() {
         const ch = Player.chapters || [];
-        return `${Player.item?.id}|${Player.item?.episodeId || ''}|${ch.length}|${ch[1]?.start ?? ''}`;
+        const plan = Player._adPlan();
+        return `${Player.item?.id}|${Player.item?.episodeId || ''}|${ch.length}|${ch[1]?.start ?? ''}|${plan ? plan.auto.length + '/' + plan.offer.length : ''}`;
     },
 
-    // "End of episode" is only for a podcast: a book has nothing after it.
-    _offerSleepEpisode() {
-        for (const b of document.querySelectorAll('[data-minutes="episode"]')) b.hidden = !Player.item?.episodeId;
+    // Which chapters are ads ('auto' = will be skipped by itself, 'offer' =
+    // only offered), by index: an ad range covering most of one.
+    _adChapters() {
+        const plan = Player._adPlan(), out = new Map();
+        if (!plan) return out;
+        Player.chapters.forEach((c, i) => {
+            const len = c.end - c.start;
+            const over = (list) => list.reduce((n, a) => n + Math.max(0, Math.min(a.end, c.end) - Math.max(a.start, c.start)), 0);
+            const auto = over(plan.auto), all = auto + over(plan.offer);
+            if (len > 0 && all >= len * 0.7) out.set(i, auto >= all / 2 ? 'auto' : 'offer');
+        });
+        return out;
+    },
+
+    // The parts of the list that move with the playhead, on the player's tick.
+    _paintFsChapters(gt) {
+        const list = document.getElementById('fs-chapter-list');
+        const cur = Player.currentChapterIndex, c = Player.chapters[cur];
+        if (this._fsChCur !== cur) {
+            this._fsChCur = cur;
+            // The playing row: a play mark for its number, moving bars for
+            // its length (which its second line gives).
+            const was = list.querySelector('.fs-ch-eq');
+            if (was) {
+                const row = was.closest('.tracklist-item');
+                row.querySelector('.tracklist-num').textContent = was.dataset.num;
+                was.remove();
+            }
+            const row = list.querySelector(`.tracklist-item[data-index="${cur}"]`);
+            if (row) {
+                const num = row.querySelector('.tracklist-num');
+                row.querySelector('.tracklist-play').insertAdjacentHTML('beforeend', `<span class="ep-eq fs-ch-eq" data-num="${esc(num.textContent)}" aria-hidden="true"><i></i><i></i><i></i></span>`);
+                num.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M8 5.2v13.6a1 1 0 0 0 1.5.86l11-6.8a1 1 0 0 0 0-1.72l-11-6.8A1 1 0 0 0 8 5.2z"/></svg>';
+            }
+            list.querySelectorAll('.tracklist-item').forEach((el, i) => {
+                el.classList.toggle('is-past', i < cur);
+                const tag = el.querySelector('.fs-ch-tag');
+                if (tag) tag.textContent = tag.dataset.ad === 'offer' ? 'AD' : i < cur ? 'AD · skipped' : 'AD · will skip';
+            });
+        }
+        const now = c && list.querySelector('.tracklist-item.is-active .fs-ch-now');
+        if (!now) return;
+        const left = Math.max(0, c.end - gt);
+        const txt = `${formatTime(gt - c.start)} of ${formatTime(c.end - c.start)} · ${left < 60 ? 'under a minute' : Math.round(left / 60) + ' min'} left`;
+        if (now.textContent !== txt) now.textContent = txt;
     },
 
     renderFsChapters() {
@@ -8775,6 +10230,7 @@ const App = {
         if (!Player.chapters.length) { list.innerHTML = '<div style="padding:0.5rem;color:var(--text-muted)">No chapters</div>'; return; }
         let html = '<ul class="tracklist">';
         const gt = Player.getGlobalTime();
+        const ads = this._adChapters();
         for (let i = 0; i < Player.chapters.length; i++) {
             const ch = Player.chapters[i];
             const chDur = ch.end - ch.start;
@@ -8782,15 +10238,18 @@ const App = {
             let prog = 0;
             if (isActive && chDur > 0) prog = ((gt - ch.start) / chDur) * 100;
             else if (gt >= ch.end) prog = 100;
-            html += `<li class="tracklist-item ${isActive ? 'is-active' : ''}" data-index="${i}" id="fs-ch-${i}">`;
+            html += `<li class="tracklist-item ${isActive ? 'is-active' : ''}${ads.has(i) ? ' is-ad' : ''}" data-index="${i}" id="fs-ch-${i}">`;
             html += `<div class="tracklist-cache-fill"></div>`;
             html += `<div class="tracklist-progress" style="width:${prog}%"></div>`;
             html += `<button class="tracklist-play"><span class="tracklist-num">${ch.id != null ? ch.id + 1 : i + 1}</span>`;
-            html += `<span class="tracklist-title">${esc(ch.title)}</span>`;
+            html += `<span class="tracklist-title">${esc(ch.title)}<span class="fs-ch-now"></span></span>`;
+            if (ads.has(i)) html += `<span class="fs-ch-tag" data-ad="${ads.get(i)}"></span>`;
             html += `<span class="tracklist-duration">${formatTime(chDur)}</span></button></li>`;
         }
         html += '</ul>';
         list.innerHTML = html;
+        this._fsChCur = -1;
+        this._paintFsChapters(gt);
         list.querySelectorAll('.tracklist-item').forEach(el => {
             el.querySelector('.tracklist-play').addEventListener('click', (e) => {
                 // A horizontal drag across the list is the back gesture, and
@@ -9520,6 +10979,37 @@ const Offline = {
 // Text AND attribute values: it's used inside quoted attributes all over
 // (data-show="${esc(title)}", href), so quotes are escaped too, or a podcast
 // title or a link in show notes could close the attribute and add its own.
+// Line icons (24 px, .ic in style.css; the `f` parts are solid). For markup
+// built here; index.html has its own copies.
+const ICONS = {
+    play: '<path class="f" d="M8 5.2v13.6a1 1 0 0 0 1.5.86l11-6.8a1 1 0 0 0 0-1.72l-11-6.8A1 1 0 0 0 8 5.2z"/>',
+    pause: '<rect class="f" x="6" y="5" width="4.2" height="14" rx="1.2"/><rect class="f" x="13.8" y="5" width="4.2" height="14" rx="1.2"/>',
+    moonf: '<path class="f" d="M20.6 14.6a.8.8 0 0 0-1-.9A7.2 7.2 0 0 1 10.3 4.4a.8.8 0 0 0-.9-1A8.8 8.8 0 1 0 20.6 14.6z"/>',
+    save: '<path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/>',
+    saved: '<circle cx="12" cy="12" r="8.5"/><path d="m8.3 12.3 2.6 2.6 4.8-5.4"/>',
+    check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+    list: '<path d="M9 7h11M9 12h11M9 17h11"/><circle class="f" cx="4.5" cy="7" r="1.2"/><circle class="f" cx="4.5" cy="12" r="1.2"/><circle class="f" cx="4.5" cy="17" r="1.2"/>',
+    listGen: '<path d="M11 6h10M11 12h10M11 18h10"/><path class="f" d="M4.500 3l1.300 3.200 3.200 1.300-3.200 1.300L4.500 12 3.200 8.800 0 7.500l3.200-1.300z"/><circle class="f" cx="4.500" cy="17.500" r="1.300"/>',
+    cut: '<circle cx="6.5" cy="7" r="2.5"/><circle cx="6.5" cy="17" r="2.5"/><path d="M8.6 8.4 20 17M8.6 15.6 20 7"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    queue: '<path d="M4 7h11M4 12h11M4 17h7"/><path class="f" d="M16 14.2v6l5-3z"/>',
+    video: '<rect x="3.5" y="6.5" width="12" height="11" rx="2"/><path d="m15.5 10.5 5-2.5v8l-5-2.5"/>',
+    filter: '<path d="M4 7h16M7 12h10M10 17h4"/>',
+    info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/><circle class="f" cx="12" cy="7.8" r="1.1"/>',
+    cloud: '<path d="M7 18h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.1 9.2 4.5 4.5 0 0 0 7 18z"/><path d="M12 15v-5M9.500 12.500 12 10l2.500 2.500"/>',
+    refresh: '<path d="M19.500 12a7.500 7.500 0 1 1-2.200-5.300M19.500 4v4.500H15"/>',
+    sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+};
+function icon(name, cls = '') { return `<svg class="ic${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`; }
+// A length in words: "48 min", "1 h 4 min", "54 h" (minutes stop mattering
+// past ten hours on a list, not on a book's own page: `full`).
+function fmtDur(sec, full = false) {
+    const m = Math.round((sec || 0) / 60);
+    if (m < 1) return 'under a minute';
+    if (m < 60) return `${m} min`;
+    const h = Math.floor(m / 60), r = m % 60;
+    return !r || (h >= 10 && !full) ? `${h} h` : `${h} h ${r} min`;
+}
 function esc(str) {
     if (!str) return '';
     const d = document.createElement('div'); d.textContent = str;
