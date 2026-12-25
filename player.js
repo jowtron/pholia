@@ -1922,10 +1922,14 @@ const Player = {
 
     // The fill of one rail ('pp' or 'fs') at a percentage.
     paintRail(which, pct) {
-        const v = `translateX(${(Math.min(100, Math.max(0, pct)) - 100).toFixed(3)}%)`;
+        const off = (100 - Math.min(100, Math.max(0, pct))).toFixed(3);
+        const v = `translateX(-${off}%)`;
         if (this._lastUI[which + '|fill'] === v) return;
         this._lastUI[which + '|fill'] = v;
         document.getElementById(which + '-rail-fill').style.transform = v;
+        // Not there when an older index.html is still open under this file.
+        const gaps = document.getElementById(which + '-rail-gaps');
+        if (gaps) gaps.style.transform = `translateX(${off}%)`;
     },
 
     // The ads, drawn on the rails where they are in what the rail spans
@@ -1946,7 +1950,10 @@ const Player = {
             const a = Math.max(0, (ad.start - from) / span), b = Math.min(1, (ad.end - from) / span);
             if (b > a) html += `<s style="left:${(a * 100).toFixed(3)}%;width:${((b - a) * 100).toFixed(3)}%"></s>`;
         }
-        for (const id of ['pp-rail-ads', 'fs-rail-ads']) document.getElementById(id).innerHTML = html;
+        for (const id of ['pp-rail-ads', 'fs-rail-ads', 'pp-rail-gaps', 'fs-rail-gaps']) {
+            const layer = document.getElementById(id);
+            if (layer) layer.innerHTML = html;
+        }
         App?._paintAdCount?.(plan);
     },
 

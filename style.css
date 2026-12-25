@@ -799,16 +799,19 @@ main {
 .ic text { fill: currentColor; stroke: none; font-size: 7.6px; font-weight: 700; }
 
 /* ── The progress rail (mini and fullscreen player) ──
-   Three layers: the track, the ads on it, then the amber fill over both, so
-   an ad already behind the playhead disappears under it and what is left to
-   see is what is still to come. The real control is a transparent range
+   Three layers: the track, the amber fill, then the ads over both, so an ad
+   that was just skipped can still be seen. Coral on amber is hard to tell
+   apart, so inside the fill each ad stands in a gap (.rail-gaps, which moves
+   against the fill and so stays put on the rail). The real control is a transparent range
    input on top; it is wider than the rail by half a knob each side, so the
    knob's centre and the fill's edge are the same point at both ends. */
 .rail-wrap { position: relative; height: 44px; display: flex; align-items: center; }
 .rail { position: relative; flex: 1; height: 8px; border-radius: 4px; background: var(--border-strong); overflow: hidden; }
-.rail-ads { position: absolute; inset: 0; }
+.rail-ads, .rail-gaps { position: absolute; inset: 0; }
 .rail-ads s { position: absolute; top: 0; bottom: 0; min-width: 3px; background: var(--ad); opacity: 0.9; border-radius: 2px; }
-.rail-fill { position: absolute; inset: 0; background: var(--accent-fill); border-radius: 4px; transform: translateX(-100%); }
+.rail-fill { position: absolute; inset: 0; background: var(--accent-fill); border-radius: 4px; overflow: hidden; transform: translateX(-100%); }
+.rail-gaps { transform: translateX(100%); }
+.rail-gaps s { position: absolute; top: 0; bottom: 0; min-width: 3px; background: var(--bg); box-shadow: 0 0 0 1.5px var(--bg); }
 .rail-input {
     -webkit-appearance: none; appearance: none; position: absolute; top: 0; left: -11px; width: calc(100% + 22px); height: 44px;
     margin: 0; padding: 0; background: none; border: none; cursor: pointer; touch-action: none;
