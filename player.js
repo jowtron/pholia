@@ -1801,6 +1801,7 @@ const Player = {
         const line = `translateX(${(Math.min(100, Math.max(0, chp.progress)) - 100).toFixed(2)}%)`;
         if (last['pp-line'] !== line) { last['pp-line'] = line; document.getElementById('pp-line-fill').style.transform = line; }
         this._paintRailAds();
+        this._paintRailNotches();
 
         // Fullscreen player
         setSrc('fs-cover', cover);
@@ -1955,6 +1956,25 @@ const Player = {
             if (layer) layer.innerHTML = html;
         }
         App?._paintAdCount?.(plan);
+    },
+
+    // Where chapters begin, on a bar that spans the whole item. None when they
+    // would stand closer than 6 px on average, as in the iPhone app: a book of
+    // a hundred chapters would be all notches. The rail's width is worked out
+    // from the window's, not measured: this runs with every tick.
+    _paintRailNotches() {
+        const total = this.getTotalDuration();
+        const whole = total > 0 && this.barScope() === 'whole';
+        const starts = whole ? [...new Set((this.chapters || []).map((c) => c.start).filter((t) => t > 0 && t < total))] : [];
+        const width = Math.min(window.innerWidth, 480) - 40;
+        const key = starts.length && (starts.length + 1) * 6 <= width ? `${this.item.id}|${this.item.episodeId || ''}|${Math.round(total)}|${starts.join()}` : '';
+        if (this._lastUI.railNotches === key) return;
+        this._lastUI.railNotches = key;
+        const html = key ? starts.map((t) => `<s style="left:${(t / total * 100).toFixed(3)}%"></s>`).join('') : '';
+        for (const id of ['pp-rail-notches', 'fs-rail-notches']) {
+            const layer = document.getElementById(id);
+            if (layer) layer.innerHTML = html;
+        }
     },
 
     updateMediaSession() {
