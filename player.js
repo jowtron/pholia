@@ -1390,6 +1390,14 @@ const Player = {
         if (this.barScope() === 'chapter') this.seekToChapterPercent(pct);
         else this.seekToGlobalPercent(pct);
     },
+    // A tap on the bar's name: the same setting as in Settings, so it stays for
+    // the next book or episode. Moves no place. Nothing to switch to without
+    // chapters.
+    toggleBar() {
+        if (!this.chapters?.length) return;
+        localStorage.setItem('pholia_bar_' + (this.item?.episodeId ? 'episode' : 'book'), this.barScope() === 'whole' ? 'chapter' : 'whole');
+        this.refreshBar();
+    },
     // A changed setting shows at once, not at the next differing tick.
     refreshBar() {
         this._lastUI = {};
@@ -1863,6 +1871,13 @@ const Player = {
         setText('fs-head-sub', author);
         setText('fs-ctx', App?._playingLibraryName?.() || '');
         setText('fs-scope', this.barScope() === 'chapter' && ch ? `${isEp ? 'Part' : 'Chapter'} ${chNo}` : isEp ? 'Whole episode' : 'Whole book');
+        const scopeBtn = document.getElementById('fs-scope-btn');
+        if (scopeBtn) {
+            scopeBtn.disabled = !ch;
+            const other = this.barScope() === 'whole' ? 'this chapter' : isEp ? 'the whole episode' : 'the whole book';
+            const say = ch ? `${document.getElementById('fs-scope').textContent}. Show ${other} on the bar` : '';
+            if (last['fs-scope|say'] !== say) { last['fs-scope|say'] = say; say ? scopeBtn.setAttribute('aria-label', say) : scopeBtn.removeAttribute('aria-label'); }
+        }
         setText('fs-speed-val', (this.audio.playbackRate || 1) + '×');
         // The episode's chapter and ad marks, as on its row in a list.
         const ma = this.item.episodeId ? this.item.media?.analysis || null : null;

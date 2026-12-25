@@ -537,7 +537,8 @@
                 </div>
                 <div class="fs-time-row">
                     <span id="fs-elapsed">0:00</span>
-                    <b id="fs-scope"></b>
+                    <!-- A tap switches what the bar spans (Player.toggleBar). -->
+                    <button type="button" class="fs-scope" id="fs-scope-btn" disabled><b id="fs-scope"></b><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 9.5 4-4 4 4M8 14.5l4 4 4-4"/></svg></button>
                     <span id="fs-remaining">-0:00</span>
                 </div>
                 <div class="fs-controls">

@@ -678,6 +678,7 @@ const App = {
         // The sleep and speed trays (openTray), from either player.
         document.getElementById('pp-sleep').addEventListener('click', e => { e.stopPropagation(); this.openTray('sleep'); });
         document.getElementById('fs-sleep').addEventListener('click', () => this.openTray('sleep'));
+        document.getElementById('fs-scope-btn').addEventListener('click', () => Player.toggleBar());
         document.getElementById('fs-speed').addEventListener('click', () => this.openTray('speed'));
         document.getElementById('tray-scrim').addEventListener('click', () => this.closeTray());
         document.getElementById('sleep-tray').addEventListener('click', e => {

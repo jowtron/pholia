@@ -1049,6 +1049,13 @@ main {
 .fs-time-row > span { min-width: 56px; }
 .fs-time-row > span:last-child { text-align: right; }
 .fs-time-row b { color: var(--text); font-weight: 600; }
+/* The bar's name. The bar's own touch area reaches into this row, so the name
+   lies on top of it: a tap on the words must not move the place. The padding
+   makes the target bigger downwards and sideways without moving the row. */
+.fs-scope { position: relative; z-index: 3; display: inline-flex; align-items: center; gap: 3px; margin: 0 -20px -14px; padding: 0 20px 14px; border: none; background: none; font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
+.fs-scope .ic { width: 14px; height: 14px; stroke-width: 2; color: var(--text-muted); }
+.fs-scope:disabled { pointer-events: none; }
+.fs-scope:disabled .ic { display: none; }
 .fs-controls { display: flex; align-items: center; justify-content: space-between; margin: 14px -10px 8px; height: 84px; }
 .fs-btn { width: 60px; height: 60px; border: none; border-radius: 50%; background: none; color: var(--text); cursor: pointer; padding: 0; display: flex; align-items: center; justify-content: center; }
 .fs-btn .ic { width: 28px; height: 28px; }
