@@ -10422,6 +10422,15 @@ const Offline = {
         return true;
     },
 
+    // Is the whole of this file here, in the form the worker answers from?
+    // One or two lookups, not a walk of the cache.
+    async isFileSaved(url) {
+        if (!navigator.serviceWorker?.controller) return false;
+        const cache = await caches.open(this.AUDIO_CACHE);
+        const key = this.keyFor(url);
+        return !!(await cache.match(this.completeKey(key)) || await cache.match(key));
+    },
+
     async downloadBook(item, onProgress) {
         const audioCache = await caches.open(this.AUDIO_CACHE);
         const urls = this.trackUrls(item);
@@ -10430,7 +10439,7 @@ const Offline = {
             const coverUrl = ABS.coverUrl(item.id);
             const coverKey = this.keyFor(coverUrl);
             if (!(await audioCache.match(coverKey))) {
-                const coverRes = await fetch(coverUrl, { credentials: 'omit' });
+                const coverRes = await ABS.fetch(coverUrl, { credentials: 'omit' });
                 if (coverRes.ok) await audioCache.put(coverKey, coverRes);
             }
         } catch {}
@@ -10465,17 +10474,20 @@ const Offline = {
         // this is why the probe-only approach reported 1 byte.)
         let total = 0;
         let contentType = 'audio/mpeg';
-        try {
-            const head = await fetch(url, { method: 'HEAD', credentials: 'omit' });
-            if (head.ok) {
-                const len = parseInt(head.headers.get('content-length') || '0', 10);
-                if (len > 0) total = len;
-                contentType = head.headers.get('content-type') || contentType;
-            }
-        } catch {}
-        if (!total) {
+        let landed = null;      // where the last answer came from, after any redirect
+        const measure = async () => {
             try {
-                const probe = await fetch(url, {
+                const head = await ABS.fetch(url, { method: 'HEAD', credentials: 'omit' });
+                if (head.ok) {
+                    landed = head.url;
+                    const len = parseInt(head.headers.get('content-length') || '0', 10);
+                    if (len > 0) total = len;
+                    contentType = head.headers.get('content-type') || contentType;
+                }
+            } catch {}
+            if (total) return true;
+            try {
+                const probe = await ABS.fetch(url, {
                     credentials: 'omit',
                     headers: { Range: 'bytes=0-0' },
                 });
@@ -10487,13 +10499,38 @@ const Offline = {
                     }
                     contentType = probe.headers.get('content-type') || contentType;
                 }
-                try { await probe.arrayBuffer(); } catch {}
-            } catch {}
+                if (probe.ok) landed = probe.url;
+                // A server that ignored the Range is sending the whole file.
+                try { if (probe.status === 206) await probe.arrayBuffer(); else await probe.body?.cancel(); } catch {}
+                return probe.status !== 404;
+            } catch { return true; }
+        };
+        let resolve = null;
+        if (!await measure()) {
+            // Fliks has no plain file route, only the download one (stock ABS
+            // has both), which redirects to the bytes. Only where the audio
+            // is fetched FROM changes: `key` stays the plain address, which
+            // is what every list, the worker and Player._playUrl look up.
+            // The pieces are asked for where the redirect leads: WebKit drops
+            // the Range header on the way through one (2026-12-26, with the
+            // worker in place) and every piece came as the whole file.
+            const u = new URL(url, location.href);
+            u.pathname += '/download';
+            const download = u.toString();
+            resolve = async () => {
+                url = download;
+                landed = null;
+                await measure();
+                if (!landed || landed === url) return;
+                url = landed;
+                if (!total) await measure();
+            };
+            await resolve();
         }
 
         if (!total) {
             // Last-resort fallback: one-shot streaming.
-            const res = await fetch(url, { credentials: 'omit' });
+            const res = await ABS.fetch(url, { credentials: 'omit' });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const headers = new Headers();
             for (const [k, v] of res.headers.entries()) headers.set(k, v);
@@ -10562,7 +10599,12 @@ const Offline = {
                 headers: { Range: `bytes=${start}-${end}` },
             };
             if (opts.priority) fetchOpts.priority = opts.priority;
-            const res = await fetch(url, fetchOpts);
+            let res = await ABS.fetch(url, fetchOpts);
+            // The address a redirect gave can run out before the file is in.
+            if (resolve && (res.status === 401 || res.status === 403 || res.status === 404)) {
+                await resolve();
+                res = await ABS.fetch(url, fetchOpts);
+            }
             if (res.status !== 206 && res.status !== 200) {
                 throw new Error(`Range fetch ${i} failed: ${res.status}`);
             }
