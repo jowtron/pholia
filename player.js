@@ -14,8 +14,16 @@ const Player = {
     sleepEndOfEpisode: false,
     savedVolume: 1,
     syncInterval: null,
-    lastSyncTime: 0,
     skipDuration: 30,
+
+    // Wall-clock listening not yet handed to the server: whole stretches of
+    // playing already ended (_listenedMs), and since when the present one
+    // runs (_playingSince, 0 while stopped). Each sync or close takes what
+    // there is and starts again from nothing (_takeListened), so no second is
+    // sent twice, time spent paused is never counted, and a stretch that a
+    // phone call ended is still there for the next request.
+    _listenedMs: 0,
+    _playingSince: 0,
 
     _audioRecoveryAttempts: 0,
 
@@ -484,6 +492,7 @@ const Player = {
     async _startItemFast(item, startTime) {
         const old = this.session;
         const oldTime = this.getGlobalTime(), oldDur = this.getTotalDuration();
+        const oldListened = this._takeListened();
         this.stopSync();
         this.session = null;
         if (this._autoCacheController) { this._autoCacheController.abort(); this._autoCacheController = null; }
@@ -503,7 +512,7 @@ const Player = {
         await this.loadTime(t, 'auto-next', { pinned: !!url && pre?.url === url && Date.now() - pre.at < 300000 });
         this.updateMediaSession();
         this.updateUI();
-        if (old) ABS.closeSession(old.id, oldTime, oldDur, 0).catch(() => {});
+        if (old) ABS.closeSession(old.id, oldTime, oldDur, oldListened).catch(() => {});
         try {
             const s = await ABS.startSession(item.id, item.episodeId);
             if (this.item !== item) { if (s?.id) ABS.closeSession(s.id, 0, 0, 0).catch(() => {}); return; }
@@ -1615,8 +1624,21 @@ const Player = {
         App?._paintDoze?.();
     },
 
+    _takeListened() {
+        const now = Date.now();
+        const ms = this._listenedMs + (this._playingSince ? now - this._playingSince : 0);
+        this._listenedMs = 0;
+        if (this._playingSince) this._playingSince = now;
+        return ms / 1000;
+    },
+
     setPlaying(playing) {
         this.isPlaying = playing;
+        if (playing) this._playingSince ||= Date.now();
+        else if (this._playingSince) {
+            this._listenedMs += Date.now() - this._playingSince;
+            this._playingSince = 0;
+        }
         if (playing) this.clearSleepStop();
         const icon = playing
             ? '<rect class="f" x="6.5" y="5" width="4" height="14" rx="1.2"/><rect class="f" x="13.5" y="5" width="4" height="14" rx="1.2"/>'
@@ -2025,7 +2047,8 @@ const Player = {
 
     startSync() {
         this.stopSync();
-        this.lastSyncTime = Date.now();
+        // What played before this session began is not this session's.
+        this._takeListened();
         // 30s matches what real ABS clients do; cuts the radio-wake count
         // in half compared to the previous 15s during a typical listening
         // session. Local currentTime is always known, so the only thing we
@@ -2041,10 +2064,7 @@ const Player = {
         if (!this.item) return;
         const item = this.item;
         const gt = this.getGlobalTime(), dur = this.getTotalDuration();
-        const now = Date.now();
-        // Only count wall-clock time as listened while audio was running.
-        const listened = this.isPlaying ? (now - this.lastSyncTime) / 1000 : 0;
-        this.lastSyncTime = now;
+        const listened = this._takeListened();
         this._saveLocalPos(finished);
         try {
             if (this.session) {
@@ -2076,7 +2096,9 @@ const Player = {
         if (!this.session) return;
         this.stopSync();
         try {
-            await ABS.closeSession(this.session.id, this.getGlobalTime(), this.getTotalDuration(), 0);
+            // With what was listened to since the last sync, or up to 30 s
+            // of every session were never counted.
+            await ABS.closeSession(this.session.id, this.getGlobalTime(), this.getTotalDuration(), this._takeListened());
         } catch (e) { console.warn('Close session failed', e); }
         this.session = null;
     },
