@@ -111,7 +111,17 @@ const ABS = {
         if (res.status === 204) return null;
         const text = await res.text();
         if (!text) return null;
-        return JSON.parse(text);
+        try { return JSON.parse(text); } catch (e) {
+            // Stock ABS answers a write (progress, session sync and close)
+            // with the plain text "OK": it took it, and there is nothing to
+            // read. Judged by the status alone, or every mark and every sync
+            // looks failed. Not a web page, though: a Wi-Fi sign-in page
+            // answers 200 to anything and has saved nothing. And a read that
+            // brings no JSON is still an error to whoever asked for data.
+            const read = (options.method || 'GET') === 'GET';
+            if (read || text.trimStart().startsWith('<')) throw e;
+            return null;
+        }
     },
 
     // Auth

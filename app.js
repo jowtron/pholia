@@ -6645,7 +6645,9 @@ const App = {
         const dur = ep.duration || ep.audioFile?.duration || 0;
         const body = played ? { isFinished: true, progress: 1, currentTime: dur, duration: dur } : { isFinished: false, progress: 0, currentTime: 0 };
         const p = await ABS.updateProgress(`${item.id}/${ep.id}`, body);
-        const now = p || { ...body, episodeId: ep.id };
+        // Only an answer that is a progress record is one: ABS_shim and some
+        // others send it, stock sends "OK", PodFetch {success: true}.
+        const now = typeof p?.isFinished === 'boolean' ? p : { ...body, episodeId: ep.id };
         ep.mediaProgress = now;
         this._epProgressLast?.set(ep.id, now);
         if (this._showPage?.item.id === item.id) { this._showPage.progress.set(ep.id, now); this._paintShowPlay(true); }
