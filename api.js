@@ -153,7 +153,7 @@ const ABS = {
     async _renew() {
         const pair = this._pair;
         if (!pair) return false;
-        const once = async () => {
+        const once = async (waited) => {
             if (this._pair !== pair) return !!this._pair;     // signed out, or in anew, while waiting
             const adopt = () => {
                 const p = this._storedPair();
@@ -162,7 +162,19 @@ const ABS = {
                 this.token = p.t;
                 return true;
             };
-            if (adopt()) return true;
+            // What one tab writes reaches the others a moment later, in WebKit
+            // even after the lock has: 3 of 50 pairs of tabs spent one token
+            // twice. So a tab that had to wait, and one that is refused, look
+            // for a while before believing that nothing new is there.
+            const adoptSoon = async (ms) => {
+                for (const end = Date.now() + ms; ; await new Promise(r => setTimeout(r, 50))) {
+                    if (this._pair !== pair) return !!this._pair;
+                    if (adopt()) return true;
+                    if (Date.now() >= end) return false;
+                }
+            };
+            if (await adoptSoon(waited ? 1000 : 0)) return true;
+            if (this._pair !== pair) return false;
             if (!pair.r) return this._endSignIn();
             // A cap, so that an answer that never comes can't hold every
             // request; long, because giving up on one that does come loses
@@ -188,12 +200,15 @@ const ABS = {
             // renew. Everything else (429, 5xx, a page that isn't JSON) is
             // for later.
             if (![401, 403, 404, 405, 501].includes(res.status)) { this._renewAfter = Date.now() + 20000; return false; }
-            return adopt() || this._endSignIn();
+            return await adoptSoon(700) || (this._pair === pair && this._endSignIn());
         };
-        if (!navigator.locks) return once();
+        if (!navigator.locks) return once(false);
+        let isFree = false;
+        const done = await navigator.locks.request('pholia-renew', { ifAvailable: true }, (lock) => (isFree = !!lock) && once(false));
+        if (isFree) return done;
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), 75000);     // a frozen tab may hold it
-        return navigator.locks.request('pholia-renew', { signal: ctrl.signal }, () => { clearTimeout(timer); return once(); });
+        return navigator.locks.request('pholia-renew', { signal: ctrl.signal }, () => { clearTimeout(timer); return once(true); });
     },
     // The server won't have this sign-in any more. App shows the form.
     onSignInEnded: null,
