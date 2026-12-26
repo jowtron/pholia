@@ -48,6 +48,17 @@ the user can poke the server in their browser, plus auto-retries on
 - Saved-session failure shows "Open server to test connection" + Retry
 - Auto-retry on `visibilitychange` and `online` events
 
+### Servers that speak the ABS API but aren't Rhapsode (2026-12-26)
+
+Tested against stock 2.25.1/2.34/2.39, Silo, PodFetch, Arrmada and Fliks (findings in the app repo, `pholia-ios/docs/COMPAT-SERVERS.md`). The rules that came out of it:
+
+- **A write is judged by its status, never by its body.** Stock answers progress, sync and close with the text `OK`; `ABS.request` returns null for that. Two exceptions still throw: a web page (`<…`, a Wi-Fi sign-in page answers 200 to anything) and any GET that brings no JSON. An answer is a progress record only if it has a boolean `isFinished` (PodFetch sends `{success: true}`, Fliks `{}`).
+- **Two kinds of sign-in.** Where `/login` gives a `user.token` (Rhapsode, stock, Arrmada, PodFetch, Fliks) nothing about tokens changed: that token, rotated by `App._maybeRotateToken` when it has an expiry. Where `user.token` is empty (Silo) `ABS._pair` holds the hour-long access token and the refresh token; `ABS.renews` says so. See "Persistent Login".
+- **Never add a header to the ordinary requests.** Rhapsode's CORS list names `Authorization, Content-Type, Range, If-Range, Accept, X-Playback-Session-Id`, and one other header makes the browser refuse the request. So `x-return-tokens` goes on a SECOND sign-in, only after the first came back with an empty `user.token`, and `x-refresh-token` only to such a server. (Stock with `ALLOW_CORS=1` answers `*`, which covers both.)
+- **A file can have two addresses.** `Player._playUrl` picks what plays. Rhapsode and stock: the session's `contentUrl`, which is also the cache key. Fliks names a session address and has no plain file route; a renewing server is played from `/public/session/<id>/track/<n>`, which needs no token, so a ten-hour file isn't refused after the first hour (stock and Silo both have it). On those two a file saved whole plays from its plain address, which the worker answers (`_findSaved`, asked before the first load), and an element error switches to the other address (`_changeSource`).
+- **Saving where the plain file route is 404** goes through `…/file/<ino>/download`, asked for at the address the redirect ends on: with the worker in place WebKit drops `Range` on the way through a redirect and every 10 MB piece came as the whole file. The key stays the plain address.
+- **Seconds listened** are counted in stretches of playing (`Player._takeListened`): whichever sync or close goes next takes them all and the count starts again. Don't compute them from "time since the last sync".
+
 ## Service Worker — Critical Architecture
 
 These behaviors are *load-bearing*; understand them before editing `sw.js`.
@@ -123,6 +134,13 @@ The green overlay on chapter rows reflects *actual* chunk coverage, not `receive
 
 - Credentials in localStorage: `pholia_server`, `pholia_username`, `pholia_token` (one-time migration from `cadence_*` runs at the top of `api.js`)
 - `tryAutoLogin()` restores session on page load
+- **Servers with short-lived tokens (`ABS._pair`, 2026-12-26).** `pholia_pair` = `{s, u, t, r, at, life}` beside `pholia_token` (always the same `t`). Rules:
+  - **A refresh token can be spent once** (stock before 2.35 gives no grace). One renewal at a time: one promise per page, one Web Lock (`pholia-renew`) across tabs, and whoever waited adopts the pair it finds in storage. WebKit shows one tab's `localStorage` write to another a moment later, even after the lock has passed on (3 of 50 pairs of tabs spent one token twice), so whoever waited looks for up to a second, and a refusal looks again for 0.7 s before it ends the sign-in. The new pair is written down before anything uses it.
+  - No network, 429, 5xx or a page that isn't JSON is "later": the request fails as a network error and nothing is signed out. 401/403 (or a server with no such route) is the end: `ABS.onSignInEnded` → `App._signInEnded`: the vault's password if there is one, else the form with server and username filled in.
+  - Expiry is counted from when the token arrived (`at + life`), not by the clock in the JWT, so a phone with a wrong clock doesn't renew on every request.
+  - **The refresh token is never put in the vault**: two devices would spend each other's. The vault entry for such a server holds the password, saved as for any typed sign-in; token-only entries stay a Rhapsode hand-off thing.
+  - Anything that holds an address with `?token=` for long goes through `ABS.fetch` (downloads) or `fetchFresh` in `sw.js` (covers, the bridge): on a 401 the worker asks the page (`TOKEN` message) for today's address and tries once more. On every other server the page answers null and the 401 stands.
+  - Signing out POSTs `/logout` with the refresh token, after the last position has gone.
 - Only clears token on 401/403 — network errors preserve token + show retry UI
 - **An iOS home-screen app is a separate storage partition.** Nothing saved while running in Safari (localStorage, cookies, Cache Storage) exists in the installed app; only passkeys (iCloud Keychain) and the manifest's `start_url` cross over. Two things lean on that (2026-09-05):
   - `functions/manifest.json.js` serves the manifest with `start_url=/?server=<url>&u=<username>` taken from the `<link rel="manifest">` query (`?s=&u=`) or the `pholia_install` cookie. **The link is written by an inline `<head>` script** (from the `#connect=` fragment or the saved `pholia_server`) with `crossorigin="use-credentials"`: iOS resolves the manifest from the link as parsed and sends no cookies without that attribute, so the first version (a static link rewritten later by `ABS.setInstallHint`) installed an app with an empty login form. `setInstallHint` still updates the href/cookie for a server switch later in the same page load. `App._consumeInstallHint()` (first thing in `tryAutoLogin`) adopts it as the login-form prefill when the partition has no `pholia_server`, then strips it from the URL. `sw.js` strips `server`/`u` from the shell cache key so an offline launch still hits the precached `./`. The manifest has `"id": "/"` so the changing manifest URL is still one app. **The token is never put in `start_url`** — it would live in a launch URL forever.

@@ -82,13 +82,191 @@ const ABS = {
         return this._proxyUrl(`${this.serverUrl}${path}${sep}token=${this.token}`);
     },
 
+    // ── Servers whose sign-in must be renewed ──
+    // ABS_shim's token lasts 30 days and is traded in at launch
+    // (App._maybeRotateToken); stock ABS still hands out a `user.token` that
+    // never expires. Some servers have only the newer pair (Silo: `user.token`
+    // is ""): an access token of about an hour, and a refresh token that buys
+    // the next pair and can be spent ONCE. `_pair` holds it, null for every
+    // other server, and nothing below runs while it is null.
+    //
+    // {s: server, u: username, t: access token, r: refresh token or null,
+    //  at: when it was received, life: ms it lasts, 0 if it doesn't say}
+    //
+    // Kept in localStorage beside the access token (pholia_pair, with
+    // pholia_token always the same `t`), and nowhere else: a copy in the
+    // Pholia account vault would be spent by whichever device came first and
+    // sign the other one out. A vault entry for such a server holds the
+    // password, which can always sign in.
+    _pair: null,
+    get renews() { return !!this._pair; },
+
+    // Counted from when the token arrived, not against the clock in it: a
+    // phone set an hour wrong would otherwise renew on every request.
+    _pairOf(user, old) {
+        let life = 0;
+        try {
+            const p = JSON.parse(atob(user.accessToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+            if (p.exp > p.iat) life = (p.exp - p.iat) * 1000;
+        } catch {}
+        return { s: old?.s, u: old?.u, t: user.accessToken, r: user.refreshToken || old?.r || null, at: Date.now(), life };
+    },
+    _msLeft(pair) {
+        return pair.life ? pair.at + pair.life - Date.now() : Infinity;
+    },
+    _storedPair() {
+        try { return JSON.parse(localStorage.getItem('pholia_pair') || 'null'); } catch { return null; }
+    },
+    _storePair() {
+        const write = () => {
+            localStorage.setItem('pholia_pair', JSON.stringify(this._pair));
+            localStorage.setItem('pholia_token', this._pair.t);
+        };
+        try { write(); } catch {
+            // Storage full: a refresh token that isn't written down is a
+            // sign-in lost at the next launch. The saved copies of tabs can go.
+            try {
+                for (const k of Object.keys(localStorage)) if (k.startsWith('pholia_tab:')) localStorage.removeItem(k);
+                write();
+            } catch {}
+        }
+    },
+    // Another tab may be signed in to something else by now; what is stored
+    // is then its business, and this tab goes on with what it holds.
+    _storageIsOurs() {
+        return (localStorage.getItem('pholia_server') || '').replace(/\/+$/, '') === this._pair?.s
+            && (localStorage.getItem('pholia_username') || '') === this._pair?.u;
+    },
+
+    // A fresh access token, one renewal at a time: this page's callers share
+    // one promise, tabs take turns on a lock, and whoever waited finds the
+    // new pair in storage instead of spending the old one again. True when
+    // there is a new token, false for "not now" (no network, a 429, a server
+    // error): never a sign-out. Refused is the end of the sign-in
+    // (_endSignIn), and also false.
+    _renewing: null,
+    _renewAfter: 0,      // a server that said "too many" is left alone for a while
+    renew() {
+        if (Date.now() < this._renewAfter) return Promise.resolve(false);
+        return this._renewing ||= this._renew().catch(() => false).finally(() => { this._renewing = null; });
+    },
+    async _renew() {
+        const pair = this._pair;
+        if (!pair) return false;
+        const once = async (waited) => {
+            if (this._pair !== pair) return !!this._pair;     // signed out, or in anew, while waiting
+            const adopt = () => {
+                const p = this._storedPair();
+                if (!p || p.s !== pair.s || p.u !== pair.u || p.t === pair.t || this._msLeft(p) <= 0) return false;
+                this._pair = p;
+                this.token = p.t;
+                return true;
+            };
+            // What one tab writes reaches the others a moment later, in WebKit
+            // even after the lock has: 3 of 50 pairs of tabs spent one token
+            // twice. So a tab that had to wait, and one that is refused, look
+            // for a while before believing that nothing new is there.
+            const adoptSoon = async (ms) => {
+                for (const end = Date.now() + ms; ; await new Promise(r => setTimeout(r, 50))) {
+                    if (this._pair !== pair) return !!this._pair;
+                    if (adopt()) return true;
+                    if (Date.now() >= end) return false;
+                }
+            };
+            if (await adoptSoon(waited ? 1000 : 0)) return true;
+            if (this._pair !== pair) return false;
+            if (!pair.r) return this._endSignIn();
+            // A cap, so that an answer that never comes can't hold every
+            // request; long, because giving up on one that does come loses
+            // the new pair and with it the sign-in.
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), 60000);
+            let res, user = null;
+            try {
+                res = await fetch(this._proxyUrl(`${pair.s}/auth/refresh`), {
+                    method: 'POST', credentials: 'omit', signal: ctrl.signal,
+                    headers: { 'x-refresh-token': pair.r },
+                });
+                if (res.ok) user = (await res.json())?.user;
+            } finally { clearTimeout(timer); }
+            if (this._pair !== pair) return !!this._pair;
+            if (user?.accessToken) {
+                this._pair = this._pairOf(user, pair);
+                if (this._storageIsOurs()) this._storePair();   // before anything uses it
+                this.token = this._pair.t;
+                return true;
+            }
+            // 404 and the like: a server that has no such route will never
+            // renew. Everything else (429, 5xx, a page that isn't JSON) is
+            // for later.
+            if (![401, 403, 404, 405, 501].includes(res.status)) { this._renewAfter = Date.now() + 20000; return false; }
+            return await adoptSoon(700) || (this._pair === pair && this._endSignIn());
+        };
+        if (!navigator.locks) return once(false);
+        let isFree = false;
+        const done = await navigator.locks.request('pholia-renew', { ifAvailable: true }, (lock) => (isFree = !!lock) && once(false));
+        if (isFree) return done;
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 75000);     // a frozen tab may hold it
+        return navigator.locks.request('pholia-renew', { signal: ctrl.signal }, () => { clearTimeout(timer); return once(true); });
+    },
+    // The server won't have this sign-in any more. App shows the form.
+    onSignInEnded: null,
+    _endSignIn() {
+        const { s, u } = this._pair;
+        this.dropToken(this._storageIsOurs());
+        this.onSignInEnded?.(s, u);
+        return false;
+    },
+    dropToken(stored = true) {
+        this.token = '';
+        this._pair = null;
+        if (!stored) return;
+        localStorage.removeItem('pholia_token');
+        localStorage.removeItem('pholia_pair');
+    },
+
+    // The token in an address of this server, replaced by today's.
+    retoken(url) {
+        if (!url.startsWith(this._proxyUrl(this.serverUrl))) return url;
+        return url.replace(/([?&]token=)[^&]*/, (m, k) => k + this.token);
+    },
+
+    // fetch() for anything addressed with ?token= that may be sent long after
+    // the address was made (a download's tenth piece). Plain fetch for a
+    // server whose token doesn't run out.
+    async fetch(url, init) {
+        if (!this._pair) return fetch(url, init);
+        const server = this.serverUrl;
+        const left = this._msLeft(this._pair);
+        // A renewal that is due but not overdue runs beside the request.
+        // keepalive is the page's last act: it can't wait for anything.
+        if (left <= 0 && !init?.keepalive) await this.renew();
+        else if (left < Math.min(5 * 60000, this._pair?.life / 5)) this.renew();
+        const used = this.token;
+        const res = await this._fetchFor(server, url, init);
+        if (res.status !== 401 || init?.keepalive || !this._pair) return res;
+        // Refused before it did anything, so it can go again, once.
+        if (this.token === used && !await this.renew()) {
+            // Not renewed for now: the server is in trouble, the sign-in isn't.
+            if (this._pair) throw new TypeError('the sign-in could not be renewed yet');
+            return res;
+        }
+        return this._fetchFor(server, url, init);
+    },
+    _fetchFor(server, url, init) {
+        if (this.serverUrl !== server) throw new TypeError('signed out');
+        return fetch(this.retoken(url), init);
+    },
+
     async request(path, options = {}) {
         const url = this.apiUrl(path);
+        const renews = this.renews;
         const headers = {};
         if (options.body) headers['Content-Type'] = 'application/json';
         let res;
         try {
-            res = await fetch(url, {
+            res = await this.fetch(url, {
                 credentials: 'omit',
                 ...options,
                 headers: { ...headers, ...options.headers },
@@ -103,6 +281,8 @@ const ABS = {
             const err = new Error(`API error ${res.status}: ${res.statusText}`);
             err.status = res.status;
             err.isNetwork = false;
+            // onSignInEnded has been told, and shows the form.
+            err.renewalRefused = renews && !this.renews;
             throw err;
         }
         // ABS returns 200/204 with no body for progress-sync endpoints —
@@ -111,20 +291,31 @@ const ABS = {
         if (res.status === 204) return null;
         const text = await res.text();
         if (!text) return null;
-        return JSON.parse(text);
+        try { return JSON.parse(text); } catch (e) {
+            // Stock ABS answers a write (progress, session sync and close)
+            // with the plain text "OK": it took it, and there is nothing to
+            // read. Judged by the status alone, or every mark and every sync
+            // looks failed. Not a web page, though: a Wi-Fi sign-in page
+            // answers 200 to anything and has saved nothing. And a read that
+            // brings no JSON is still an error to whoever asked for data.
+            const read = (options.method || 'GET') === 'GET';
+            if (read || text.trimStart().startsWith('<')) throw e;
+            return null;
+        }
     },
 
     // Auth
     async login(serverUrl, username, password) {
         const url = this._proxyUrl(`${serverUrl.replace(/\/+$/, '')}/login`);
+        const post = (headers) => fetch(url, {
+            method: 'POST',
+            credentials: 'omit',
+            headers: { 'Content-Type': 'application/json', ...headers },
+            body: JSON.stringify({ username, password }),
+        });
         let res;
         try {
-            res = await fetch(url, {
-                method: 'POST',
-                credentials: 'omit',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ username, password }),
-            });
+            res = await post();
         } catch (e) {
             const cleanUrl = serverUrl.replace(/\/+$/, '');
             throw new Error(
@@ -137,8 +328,28 @@ const ABS = {
             throw err;
         }
         const data = await res.json();
+        let user = data.user, pair = null;
+        if (!user.token && user.accessToken) {
+            // A server with nothing but the short-lived pair. It hands over
+            // the refresh token only when asked by this header, and the
+            // header can't go on every sign-in: ABS_shim's CORS list doesn't
+            // name it, so the browser would refuse the whole request. Hence
+            // a second sign-in, here only. Refused as well (a proxy's own
+            // CORS list): the first one's token is good for its hour.
+            if (!user.refreshToken) {
+                try {
+                    const again = await post({ 'x-return-tokens': 'true' });
+                    const u = again.ok ? (await again.json()).user : null;
+                    if (u?.accessToken) user = u;
+                } catch {}
+            }
+            pair = this._pairOf(user);
+        }
+        const token = user.token || pair?.t;
+        if (!token) throw new Error('The server accepted the password but sent no sign-in that Pholia can use.');
         this.serverUrl = serverUrl.replace(/\/+$/, '');
-        this.token = data.user.token;
+        this.token = token;
+        this._pair = pair;     // saveCredentials writes it down, with the account's name
         return data;
     },
 
@@ -186,6 +397,7 @@ const ABS = {
         }
         const data = await res.json();
         this.serverUrl = clean;
+        this._pair = null;
         this.token = (data.user && (data.user.accessToken || data.user.token)) || token;
         return data;
     },
@@ -339,6 +551,10 @@ const ABS = {
         localStorage.setItem('pholia_server', serverUrl);
         localStorage.setItem('pholia_username', username);
         localStorage.setItem('pholia_token', token);
+        if (this._pair?.t === token) {
+            Object.assign(this._pair, { s: serverUrl.replace(/\/+$/, ''), u: username || '' });
+            this._storePair();
+        } else localStorage.removeItem('pholia_pair');
         this.setInstallHint(serverUrl, username);
     },
 
@@ -374,6 +590,8 @@ const ABS = {
         const token = localStorage.getItem('pholia_token');
         if (serverUrl && token) {
             this.init(serverUrl, token);
+            const pair = this._storedPair();
+            this._pair = pair && pair.t === token && pair.s === this.serverUrl && pair.u === (username || '') ? pair : null;
             return { serverUrl, username, token };
         }
         return null;
@@ -382,8 +600,18 @@ const ABS = {
     clearCredentials() {
         localStorage.removeItem('pholia_server');
         localStorage.removeItem('pholia_username');
-        localStorage.removeItem('pholia_token');
+        this.dropToken();
         this.serverUrl = '';
-        this.token = '';
+    },
+
+    // Signing out ends a renewable sign-in on the server too: a refresh
+    // token is good for a month and belongs to nobody once it leaves this
+    // phone. `after` lets the last position go first.
+    async endSession(after) {
+        const pair = this._pair;
+        if (!pair?.r) return;
+        const url = this._proxyUrl(`${pair.s}/logout`);
+        try { await after; } catch {}
+        fetch(url, { method: 'POST', credentials: 'omit', keepalive: true, headers: { 'x-refresh-token': pair.r } }).catch(() => {});
     },
 };

@@ -14,8 +14,16 @@ const Player = {
     sleepEndOfEpisode: false,
     savedVolume: 1,
     syncInterval: null,
-    lastSyncTime: 0,
     skipDuration: 30,
+
+    // Wall-clock listening not yet handed to the server: whole stretches of
+    // playing already ended (_listenedMs), and since when the present one
+    // runs (_playingSince, 0 while stopped). Each sync or close takes what
+    // there is and starts again from nothing (_takeListened), so no second is
+    // sent twice, time spent paused is never counted, and a stretch that a
+    // phone call ended is still there for the next request.
+    _listenedMs: 0,
+    _playingSince: 0,
 
     _audioRecoveryAttempts: 0,
 
@@ -374,8 +382,12 @@ const Player = {
         const savedTime = this.audio.currentTime || 0;
         const wasPlaying = this.isPlaying;
         console.warn(`Recovering audio (attempt ${attempt}/3, resume at ${savedTime.toFixed(1)}s)`);
-        setTimeout(() => {
+        setTimeout(async () => {
             try {
+                if (this._otherSource(this.currentTrackIndex) && await this._changeSource()) {
+                    this.loadTime((this.session.audioTracks[this.currentTrackIndex].startOffset || 0) + savedTime, 'error-recover', { keepPaused: !wasPlaying });
+                    return;
+                }
                 this.audio.addEventListener('loadedmetadata', () => {
                     try { this._logSeekCall('error-recover', savedTime); this.audio.currentTime = savedTime; } catch {}
                     if (wasPlaying) this._tryPlay('error-recover');
@@ -459,6 +471,9 @@ const Player = {
         // opts.exact: a start the listener picked on the episode page (a
         // chapter, a transcript line), which the intro skip must not move.
         if (ep && !opts.exact) startTime = this._introTarget(startTime);
+        // Awaited only where it matters, so the tap keeps its short way to
+        // play() on every other server.
+        if (this._otherSource(0)) await this._findSaved();
 
         this.loadTime(startTime);
         this.startSync();
@@ -484,6 +499,7 @@ const Player = {
     async _startItemFast(item, startTime) {
         const old = this.session;
         const oldTime = this.getGlobalTime(), oldDur = this.getTotalDuration();
+        const oldListened = this._takeListened();
         this.stopSync();
         this.session = null;
         if (this._autoCacheController) { this._autoCacheController.abort(); this._autoCacheController = null; }
@@ -503,11 +519,12 @@ const Player = {
         await this.loadTime(t, 'auto-next', { pinned: !!url && pre?.url === url && Date.now() - pre.at < 300000 });
         this.updateMediaSession();
         this.updateUI();
-        if (old) ABS.closeSession(old.id, oldTime, oldDur, 0).catch(() => {});
+        if (old) ABS.closeSession(old.id, oldTime, oldDur, oldListened).catch(() => {});
         try {
             const s = await ABS.startSession(item.id, item.episodeId);
             if (this.item !== item) { if (s?.id) ABS.closeSession(s.id, 0, 0, 0).catch(() => {}); return; }
             this.session = s;
+            if (this._otherSource(0)) await this._findSaved();
             if (!this.chapters.length && s?.chapters?.length) this.chapters = s.chapters;
             // The server knew a later position (another device): go there,
             // if this one has barely started.
@@ -880,7 +897,7 @@ const Player = {
             const coverUrl = ABS.coverUrl(itemId);
             const coverKey = Offline.keyFor(coverUrl);
             if (!(await cache.match(coverKey))) {
-                const coverRes = await fetch(coverUrl, { credentials: 'omit', signal });
+                const coverRes = await ABS.fetch(coverUrl, { credentials: 'omit', signal });
                 if (coverRes.ok) await cache.put(coverKey, coverRes);
             }
             await Offline.saveMeta(this.item);
@@ -912,6 +929,64 @@ const Player = {
             }
             elapsed = trackEnd;
         }
+    },
+
+    // The address track i of the session plays from. For ABS_shim and stock
+    // it is the session's contentUrl, which is the file's own address and so
+    // also the key a saved copy is under. Two kinds of server differ
+    // (_otherSource), and there a file saved whole plays from its own
+    // address, which the worker answers, and anything else from the server's
+    // address for the session's track:
+    //   - Fliks names that one itself and has nothing at the file's address;
+    //   - where the token lasts an hour (ABS.renews), a ten-hour file would
+    //     be refused part-way through on contentUrl?token=. The session's
+    //     track address needs no token and outlives it (stock and Silo).
+    _playUrl(i) {
+        const t = this.session.audioTracks[i];
+        const own = t.contentUrl.startsWith('http') ? t.contentUrl : `${ABS.serverUrl}${t.contentUrl}?token=${ABS.token}`;
+        const file = this._otherSource(i);
+        if (!file) return own;
+        const key = Offline.keyFor(file), now = this.audio.src;
+        // Already on it: only its token may have changed since, which is no
+        // reason to load it again at every seek.
+        if (this._savedFiles.has(key)) return now && Offline.keyFor(now) === key ? now : file;
+        if (!ABS.renews || key !== Offline.keyFor(own)) return own;
+        return this._noSessionTracks === this.session.id ? own
+            : `${ABS.serverUrl}/public/session/${this.session.id}/track/${t.index ?? i + 1}`;
+    },
+    // The file's own address, if this server is one of those two; else null.
+    _otherSource(i) {
+        const t = this.session?.audioTracks?.[i], ino = this.tracks[i]?.ino;
+        if (!t || !ino || this.tracks.length !== this.session.audioTracks.length) return null;
+        const file = ABS.trackUrl(this.item.id, ino);
+        return ABS.renews || t.contentUrl.includes('/public/session/') ? file : null;
+    },
+    // Which of the loaded item's files are saved whole, asked before the
+    // first load and after a failed one; _playUrl has to answer at once.
+    _savedFiles: new Set(),
+    _noSessionTracks: null,
+    async _findSaved() {
+        const files = (this.session?.audioTracks || []).map((_, i) => this._otherSource(i)).filter(Boolean);
+        this._savedFiles = new Set();
+        if (!files.length) return;
+        const found = await Promise.all(files.map(f => Offline.isFileSaved(f).catch(() => false)));
+        this._savedFiles = new Set(files.filter((_, i) => found[i]).map(f => Offline.keyFor(f)));
+    },
+    // The element failed on a server where a track has two addresses: true
+    // when there is another one to go on with.
+    async _changeSource() {
+        const i = this.currentTrackIndex;
+        if (!this._otherSource(i)) return false;
+        const was = this.audio.src, item = this.item;
+        const { pathname } = new URL(was);
+        await this._findSaved();
+        if (this.item !== item || this.audio.src !== was) return false;
+        // What just failed isn't tried again: a saved copy the worker didn't
+        // answer with, or a session the server has closed since.
+        if (pathname.includes('/public/session/')) this._noSessionTracks = this.session.id;
+        else this._savedFiles.delete(Offline.keyFor(was));
+        if (ABS.renews) await ABS.renew();
+        return this.audio.src === was && this._playUrl(i) !== was;
     },
 
     // opts.keepPaused: this seek must not start playback that is stopped.
@@ -952,8 +1027,7 @@ const Player = {
                     ? Math.max(0, Math.min(globalTime - track.startOffset, track.duration - 0.1))
                     : Math.max(0, globalTime - track.startOffset);
             }
-            url = track.contentUrl.startsWith('http')
-                ? track.contentUrl : `${ABS.serverUrl}${track.contentUrl}?token=${ABS.token}`;
+            url = this._playUrl(this.currentTrackIndex);
         } else if (this.tracks.length) {
             let elapsed = 0;
             for (let i = 0; i < this.tracks.length; i++) {
@@ -973,19 +1047,6 @@ const Player = {
             }
         }
         if (!url) return;
-        // Diagnostic: if the session's contentUrl path doesn't match what
-        // ABS.trackUrl produces (which is the key the offline cache stores
-        // under), every audio Range will SW-miss regardless of cache state.
-        try {
-            const t = this.tracks?.[this.currentTrackIndex];
-            if (t?.ino) {
-                const expected = Offline.keyFor(ABS.trackUrl(this.item.id, t.ino));
-                const actual = Offline.keyFor(url);
-                if (expected && expected !== actual) {
-                    console.warn('[Pholia] audio URL ≠ cache key — SW will miss', { expected, actual });
-                }
-            }
-        } catch {}
         // Sampled before the silent seek below can pause the element.
         const wasPaused = this.audio.paused;
         // ...and whether that pause is only an earlier silent seek's, still
@@ -1615,8 +1676,21 @@ const Player = {
         App?._paintDoze?.();
     },
 
+    _takeListened() {
+        const now = Date.now();
+        const ms = this._listenedMs + (this._playingSince ? now - this._playingSince : 0);
+        this._listenedMs = 0;
+        if (this._playingSince) this._playingSince = now;
+        return ms / 1000;
+    },
+
     setPlaying(playing) {
         this.isPlaying = playing;
+        if (playing) this._playingSince ||= Date.now();
+        else if (this._playingSince) {
+            this._listenedMs += Date.now() - this._playingSince;
+            this._playingSince = 0;
+        }
         if (playing) this.clearSleepStop();
         const icon = playing
             ? '<rect class="f" x="6.5" y="5" width="4" height="14" rx="1.2"/><rect class="f" x="13.5" y="5" width="4" height="14" rx="1.2"/>'
@@ -1683,8 +1757,7 @@ const Player = {
         const next = tracks[this.currentTrackIndex + 1];
         let url;
         if (this.session?.audioTracks) {
-            url = next.contentUrl.startsWith('http')
-                ? next.contentUrl : `${ABS.serverUrl}${next.contentUrl}?token=${ABS.token}`;
+            url = this._playUrl(this.currentTrackIndex + 1);
         } else {
             url = ABS.trackUrl(this.item.id, next.ino);
         }
@@ -1721,9 +1794,7 @@ const Player = {
             this.currentTrackIndex++;
             let next;
             if (this.session?.audioTracks) {
-                const t = this.session.audioTracks[this.currentTrackIndex];
-                next = t.contentUrl.startsWith('http')
-                    ? t.contentUrl : `${ABS.serverUrl}${t.contentUrl}?token=${ABS.token}`;
+                next = this._playUrl(this.currentTrackIndex);
             } else {
                 next = ABS.trackUrl(this.item.id, this.tracks[this.currentTrackIndex].ino);
             }
@@ -2025,7 +2096,8 @@ const Player = {
 
     startSync() {
         this.stopSync();
-        this.lastSyncTime = Date.now();
+        // What played before this session began is not this session's.
+        this._takeListened();
         // 30s matches what real ABS clients do; cuts the radio-wake count
         // in half compared to the previous 15s during a typical listening
         // session. Local currentTime is always known, so the only thing we
@@ -2041,10 +2113,7 @@ const Player = {
         if (!this.item) return;
         const item = this.item;
         const gt = this.getGlobalTime(), dur = this.getTotalDuration();
-        const now = Date.now();
-        // Only count wall-clock time as listened while audio was running.
-        const listened = this.isPlaying ? (now - this.lastSyncTime) / 1000 : 0;
-        this.lastSyncTime = now;
+        const listened = this._takeListened();
         this._saveLocalPos(finished);
         try {
             if (this.session) {
@@ -2076,7 +2145,9 @@ const Player = {
         if (!this.session) return;
         this.stopSync();
         try {
-            await ABS.closeSession(this.session.id, this.getGlobalTime(), this.getTotalDuration(), 0);
+            // With what was listened to since the last sync, or up to 30 s
+            // of every session were never counted.
+            await ABS.closeSession(this.session.id, this.getGlobalTime(), this.getTotalDuration(), this._takeListened());
         } catch (e) { console.warn('Close session failed', e); }
         this.session = null;
     },

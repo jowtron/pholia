@@ -305,7 +305,20 @@ const App = {
         // The SW persists its flags, but re-sending on every foreground is
         // cheap insurance for a worker that restarted while we were hidden.
         document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { this.sendSwConfig(); this.querySwBuild(); } });
-        navigator.serviceWorker.addEventListener('message', (e) => {
+        navigator.serviceWorker.addEventListener('message', async (e) => {
+            if (e.data?.type === 'TOKEN') {
+                // The worker was refused an address whose token has run out
+                // (a cover drawn an hour ago, the uncached rest of a file):
+                // today's address for it, or null when there is none better.
+                let url = null;
+                if (ABS.renews && e.data.url.startsWith(ABS.serverUrl + '/')) {
+                    if (ABS.retoken(e.data.url) === e.data.url) await ABS.renew();
+                    url = ABS.token ? ABS.retoken(e.data.url) : null;
+                    if (url === e.data.url) url = null;
+                }
+                e.ports[0]?.postMessage({ url });
+                return;
+            }
             if (e.data?.type !== 'SW_DEBUG') return;
             console.log('[sw]', e.data.tag, e.data.data);
             const ts = new Date(e.data.t || Date.now()).toISOString().substring(11, 23);
@@ -889,7 +902,37 @@ const App = {
         try { history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash); } catch (e) {}
     },
 
+    // A server has refused to renew the sign-in (ABS.renew; only servers
+    // with short-lived tokens). At launch the caller sees the 401 and does
+    // this itself; anywhere else it comes out of the blue, so: the saved
+    // Face ID login if there is one, else the form with everything but the
+    // password. What is playing goes on, and its place is kept on the phone.
+    _launching: false,
+    async _signInEnded(server, username) {
+        if (this._launching) { this._endedAtLaunch = [server, username]; return; }
+        if (await this._silentReloginViaAccount(server, username)) return;
+        document.getElementById('server-url').value = server;
+        document.getElementById('username').value = username;
+        document.getElementById('password').value = '';
+        document.getElementById('main-screen').classList.remove('active');
+        document.getElementById('login-screen').classList.add('active');
+        document.getElementById('login-error').textContent = 'Session expired. Please log in again.';
+        this.setupPasskeyButton();
+        this._offerPasswordReset();
+    },
+
     async tryAutoLogin() {
+        ABS.onSignInEnded = (server, username) => this._signInEnded(server, username);
+        this._launching = true;
+        try { await this._autoLogin(); } finally { this._launching = false; }
+        // Refused, but by something the launch wasn't waiting for: the
+        // library list still came on the old token and the app is up.
+        const ended = this._endedAtLaunch;
+        this._endedAtLaunch = null;
+        if (ended && !ABS.token && document.getElementById('main-screen').classList.contains('active')) this._signInEnded(...ended);
+    },
+
+    async _autoLogin() {
         this._consumeInstallHint();
         const savedServer = localStorage.getItem('pholia_server');
         const savedUser = localStorage.getItem('pholia_username');
@@ -939,8 +982,7 @@ const App = {
                 if (e.status === 401 || e.status === 403) {
                     // Token expired — try silent re-login via the saved Pholia
                     // account credentials before kicking back to login screen.
-                    ABS.token = '';
-                    localStorage.removeItem('pholia_token');
+                    ABS.dropToken();
                     if (await this._silentReloginViaAccount(savedServer, savedUser)) return;
                     // The cached shelves may already be up: back to the login screen.
                     document.getElementById('main-screen').classList.remove('active');
@@ -1058,7 +1100,9 @@ const App = {
     // /api/authorize and push the new one into the vault entry too (only
     // where one already exists — a declined "save to account" must stay
     // declined). Tokens without a readable JWT exp are left alone.
+    // Nor is this for a server that renews its own way (ABS.renew).
     async _maybeRotateToken(creds) {
+        if (ABS.renews) return;
         const exp = this._tokenExpiry(creds.token);
         if (!exp || exp - Date.now() > 20 * 86400e3) return;
         try {
@@ -1296,8 +1340,8 @@ const App = {
         } catch (e) {
             if (e.status === 401 || e.status === 403) {
                 // Token expired while offline — need to re-login
-                ABS.token = '';
-                localStorage.removeItem('pholia_token');
+                if (e.renewalRefused) return;   // _signInEnded is on it
+                ABS.dropToken();
                 document.getElementById('main-screen').classList.remove('active');
                 document.getElementById('login-screen').classList.add('active');
                 document.getElementById('login-error').textContent = 'Session expired. Please log in again.';
@@ -1439,7 +1483,7 @@ const App = {
 
     logout() {
         Player.pause();
-        Player.closeCurrentSession();
+        ABS.endSession(Player.closeCurrentSession());
         const savedServer = localStorage.getItem('pholia_server');
         const savedUser = localStorage.getItem('pholia_username');
         ABS.clearCredentials();
@@ -6645,7 +6689,9 @@ const App = {
         const dur = ep.duration || ep.audioFile?.duration || 0;
         const body = played ? { isFinished: true, progress: 1, currentTime: dur, duration: dur } : { isFinished: false, progress: 0, currentTime: 0 };
         const p = await ABS.updateProgress(`${item.id}/${ep.id}`, body);
-        const now = p || { ...body, episodeId: ep.id };
+        // Only an answer that is a progress record is one: ABS_shim and some
+        // others send it, stock sends "OK", PodFetch {success: true}.
+        const now = typeof p?.isFinished === 'boolean' ? p : { ...body, episodeId: ep.id };
         ep.mediaProgress = now;
         this._epProgressLast?.set(ep.id, now);
         if (this._showPage?.item.id === item.id) { this._showPage.progress.set(ep.id, now); this._paintShowPlay(true); }
@@ -10376,6 +10422,15 @@ const Offline = {
         return true;
     },
 
+    // Is the whole of this file here, in the form the worker answers from?
+    // One or two lookups, not a walk of the cache.
+    async isFileSaved(url) {
+        if (!navigator.serviceWorker?.controller) return false;
+        const cache = await caches.open(this.AUDIO_CACHE);
+        const key = this.keyFor(url);
+        return !!(await cache.match(this.completeKey(key)) || await cache.match(key));
+    },
+
     async downloadBook(item, onProgress) {
         const audioCache = await caches.open(this.AUDIO_CACHE);
         const urls = this.trackUrls(item);
@@ -10384,7 +10439,7 @@ const Offline = {
             const coverUrl = ABS.coverUrl(item.id);
             const coverKey = this.keyFor(coverUrl);
             if (!(await audioCache.match(coverKey))) {
-                const coverRes = await fetch(coverUrl, { credentials: 'omit' });
+                const coverRes = await ABS.fetch(coverUrl, { credentials: 'omit' });
                 if (coverRes.ok) await audioCache.put(coverKey, coverRes);
             }
         } catch {}
@@ -10419,17 +10474,20 @@ const Offline = {
         // this is why the probe-only approach reported 1 byte.)
         let total = 0;
         let contentType = 'audio/mpeg';
-        try {
-            const head = await fetch(url, { method: 'HEAD', credentials: 'omit' });
-            if (head.ok) {
-                const len = parseInt(head.headers.get('content-length') || '0', 10);
-                if (len > 0) total = len;
-                contentType = head.headers.get('content-type') || contentType;
-            }
-        } catch {}
-        if (!total) {
+        let landed = null;      // where the last answer came from, after any redirect
+        const measure = async () => {
             try {
-                const probe = await fetch(url, {
+                const head = await ABS.fetch(url, { method: 'HEAD', credentials: 'omit' });
+                if (head.ok) {
+                    landed = head.url;
+                    const len = parseInt(head.headers.get('content-length') || '0', 10);
+                    if (len > 0) total = len;
+                    contentType = head.headers.get('content-type') || contentType;
+                }
+            } catch {}
+            if (total) return true;
+            try {
+                const probe = await ABS.fetch(url, {
                     credentials: 'omit',
                     headers: { Range: 'bytes=0-0' },
                 });
@@ -10441,13 +10499,38 @@ const Offline = {
                     }
                     contentType = probe.headers.get('content-type') || contentType;
                 }
-                try { await probe.arrayBuffer(); } catch {}
-            } catch {}
+                if (probe.ok) landed = probe.url;
+                // A server that ignored the Range is sending the whole file.
+                try { if (probe.status === 206) await probe.arrayBuffer(); else await probe.body?.cancel(); } catch {}
+                return probe.status !== 404;
+            } catch { return true; }
+        };
+        let resolve = null;
+        if (!await measure()) {
+            // Fliks has no plain file route, only the download one (stock ABS
+            // has both), which redirects to the bytes. Only where the audio
+            // is fetched FROM changes: `key` stays the plain address, which
+            // is what every list, the worker and Player._playUrl look up.
+            // The pieces are asked for where the redirect leads: WebKit drops
+            // the Range header on the way through one (2026-12-26, with the
+            // worker in place) and every piece came as the whole file.
+            const u = new URL(url, location.href);
+            u.pathname += '/download';
+            const download = u.toString();
+            resolve = async () => {
+                url = download;
+                landed = null;
+                await measure();
+                if (!landed || landed === url) return;
+                url = landed;
+                if (!total) await measure();
+            };
+            await resolve();
         }
 
         if (!total) {
             // Last-resort fallback: one-shot streaming.
-            const res = await fetch(url, { credentials: 'omit' });
+            const res = await ABS.fetch(url, { credentials: 'omit' });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const headers = new Headers();
             for (const [k, v] of res.headers.entries()) headers.set(k, v);
@@ -10516,7 +10599,12 @@ const Offline = {
                 headers: { Range: `bytes=${start}-${end}` },
             };
             if (opts.priority) fetchOpts.priority = opts.priority;
-            const res = await fetch(url, fetchOpts);
+            let res = await ABS.fetch(url, fetchOpts);
+            // The address a redirect gave can run out before the file is in.
+            if (resolve && (res.status === 401 || res.status === 403 || res.status === 404)) {
+                await resolve();
+                res = await ABS.fetch(url, fetchOpts);
+            }
             if (res.status !== 206 && res.status !== 200) {
                 throw new Error(`Range fetch ${i} failed: ${res.status}`);
             }

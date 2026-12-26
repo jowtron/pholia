@@ -483,13 +483,43 @@ self.addEventListener('fetch', e => {
     if (handled) e.respondWith(handled);
 });
 
+// fetch() for an address of the server's that may carry a token from an hour
+// ago (servers with short-lived tokens, ABS.renew in api.js): on a 401 the
+// page is asked for today's address and the request goes again, once. A page
+// on any other server answers null at once and the 401 stands.
+async function fetchFresh(url, init) {
+    const res = await fetch(url, init);
+    if (res.status !== 401) return res;
+    const fresh = await freshUrl(url);
+    return fresh ? fetch(fresh, init) : res;
+}
+async function freshUrl(url) {
+    let pages = [];
+    try { pages = await self.clients.matchAll({ type: 'window' }); } catch {}
+    return new Promise(resolve => {
+        let waiting = pages.length;
+        if (!waiting) return resolve(null);
+        const timer = setTimeout(() => resolve(null), 15000);   // a page frozen by iOS, or one from before this message
+        const answer = (u) => {
+            if (!u && --waiting) return;
+            clearTimeout(timer);
+            resolve(u || null);
+        };
+        for (const p of pages) {
+            const ch = new MessageChannel();
+            ch.port1.onmessage = (e) => answer(e.data?.url);
+            try { p.postMessage({ type: 'TOKEN', url }, [ch.port2]); } catch { answer(null); }
+        }
+    });
+}
+
 // A CORS GET re-issued from the worker with just the Range header (the media
 // element's own headers include iOS's non-safelisted X-Playback-Session-Id,
 // which would force a preflight). Used wherever a worker-served file needs
 // bytes the cache doesn't have: same-typed response as the cached parts.
 function corsFetch(request, rangeOverride) {
     const range = rangeOverride === undefined ? request.headers.get('range') : rangeOverride;
-    return fetch(request.url, { headers: range ? { Range: range } : {}, mode: 'cors', credentials: 'omit' });
+    return fetchFresh(request.url, { headers: range ? { Range: range } : {}, mode: 'cors', credentials: 'omit' });
 }
 
 // How the worker will answer EVERY request for a file, decided once when the
@@ -590,7 +620,7 @@ async function handleCover(request) {
         // server started serving one.
         let res = null;
         try {
-            const corsRes = await fetch(request.url, { mode: 'cors', credentials: 'omit' });
+            const corsRes = await fetchFresh(request.url, { mode: 'cors', credentials: 'omit' });
             if (corsRes.ok) res = corsRes;
             else return corsRes;          // a real 404: don't cache, ask again next time
         } catch (e) {
@@ -785,7 +815,7 @@ async function serveChunked(request, cache, baseKey, meta) {
                 // stream then ended at the cache edge and iOS re-requested
                 // the same start byte until it gave up (2026-09-03 log).
                 networkAbort = new AbortController();
-                const res = await fetch(request.url, {
+                const res = await fetchFresh(request.url, {
                     headers: { Range: `bytes=${cacheEnd + 1}-${end}` },
                     mode: 'cors', credentials: 'omit', signal: networkAbort.signal,
                 });
