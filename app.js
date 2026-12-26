@@ -305,7 +305,20 @@ const App = {
         // The SW persists its flags, but re-sending on every foreground is
         // cheap insurance for a worker that restarted while we were hidden.
         document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { this.sendSwConfig(); this.querySwBuild(); } });
-        navigator.serviceWorker.addEventListener('message', (e) => {
+        navigator.serviceWorker.addEventListener('message', async (e) => {
+            if (e.data?.type === 'TOKEN') {
+                // The worker was refused an address whose token has run out
+                // (a cover drawn an hour ago, the uncached rest of a file):
+                // today's address for it, or null when there is none better.
+                let url = null;
+                if (ABS.renews && e.data.url.startsWith(ABS.serverUrl + '/')) {
+                    if (ABS.retoken(e.data.url) === e.data.url) await ABS.renew();
+                    url = ABS.token ? ABS.retoken(e.data.url) : null;
+                    if (url === e.data.url) url = null;
+                }
+                e.ports[0]?.postMessage({ url });
+                return;
+            }
             if (e.data?.type !== 'SW_DEBUG') return;
             console.log('[sw]', e.data.tag, e.data.data);
             const ts = new Date(e.data.t || Date.now()).toISOString().substring(11, 23);
@@ -889,7 +902,37 @@ const App = {
         try { history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash); } catch (e) {}
     },
 
+    // A server has refused to renew the sign-in (ABS.renew; only servers
+    // with short-lived tokens). At launch the caller sees the 401 and does
+    // this itself; anywhere else it comes out of the blue, so: the saved
+    // Face ID login if there is one, else the form with everything but the
+    // password. What is playing goes on, and its place is kept on the phone.
+    _launching: false,
+    async _signInEnded(server, username) {
+        if (this._launching) { this._endedAtLaunch = [server, username]; return; }
+        if (await this._silentReloginViaAccount(server, username)) return;
+        document.getElementById('server-url').value = server;
+        document.getElementById('username').value = username;
+        document.getElementById('password').value = '';
+        document.getElementById('main-screen').classList.remove('active');
+        document.getElementById('login-screen').classList.add('active');
+        document.getElementById('login-error').textContent = 'Session expired. Please log in again.';
+        this.setupPasskeyButton();
+        this._offerPasswordReset();
+    },
+
     async tryAutoLogin() {
+        ABS.onSignInEnded = (server, username) => this._signInEnded(server, username);
+        this._launching = true;
+        try { await this._autoLogin(); } finally { this._launching = false; }
+        // Refused, but by something the launch wasn't waiting for: the
+        // library list still came on the old token and the app is up.
+        const ended = this._endedAtLaunch;
+        this._endedAtLaunch = null;
+        if (ended && !ABS.token && document.getElementById('main-screen').classList.contains('active')) this._signInEnded(...ended);
+    },
+
+    async _autoLogin() {
         this._consumeInstallHint();
         const savedServer = localStorage.getItem('pholia_server');
         const savedUser = localStorage.getItem('pholia_username');
@@ -939,8 +982,7 @@ const App = {
                 if (e.status === 401 || e.status === 403) {
                     // Token expired — try silent re-login via the saved Pholia
                     // account credentials before kicking back to login screen.
-                    ABS.token = '';
-                    localStorage.removeItem('pholia_token');
+                    ABS.dropToken();
                     if (await this._silentReloginViaAccount(savedServer, savedUser)) return;
                     // The cached shelves may already be up: back to the login screen.
                     document.getElementById('main-screen').classList.remove('active');
@@ -1058,7 +1100,9 @@ const App = {
     // /api/authorize and push the new one into the vault entry too (only
     // where one already exists — a declined "save to account" must stay
     // declined). Tokens without a readable JWT exp are left alone.
+    // Nor is this for a server that renews its own way (ABS.renew).
     async _maybeRotateToken(creds) {
+        if (ABS.renews) return;
         const exp = this._tokenExpiry(creds.token);
         if (!exp || exp - Date.now() > 20 * 86400e3) return;
         try {
@@ -1296,8 +1340,8 @@ const App = {
         } catch (e) {
             if (e.status === 401 || e.status === 403) {
                 // Token expired while offline — need to re-login
-                ABS.token = '';
-                localStorage.removeItem('pholia_token');
+                if (e.renewalRefused) return;   // _signInEnded is on it
+                ABS.dropToken();
                 document.getElementById('main-screen').classList.remove('active');
                 document.getElementById('login-screen').classList.add('active');
                 document.getElementById('login-error').textContent = 'Session expired. Please log in again.';
@@ -1439,7 +1483,7 @@ const App = {
 
     logout() {
         Player.pause();
-        Player.closeCurrentSession();
+        ABS.endSession(Player.closeCurrentSession());
         const savedServer = localStorage.getItem('pholia_server');
         const savedUser = localStorage.getItem('pholia_username');
         ABS.clearCredentials();
