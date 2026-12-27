@@ -116,7 +116,11 @@
             try {
                 var used = ['pholia_server', 'pholia_username', 'pholia_token', 'pholia_session', 'pholia_passkey_registered'].some(function (k) { return localStorage.getItem(k); });
                 var installed = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
-                if (!used && !installed && !/[?&]server=/.test(location.search) && !/[#&](connect|open-episode)=/.test(location.hash) && !window.__pholiaOpenEpisode) document.documentElement.classList.add('newcomer');
+                if (!used && !installed && !/[?&]server=/.test(location.search) && !/[#&](connect|open-episode)=/.test(location.hash) && !window.__pholiaOpenEpisode) {
+                    document.documentElement.classList.add('newcomer');
+                    // The bar's name stays hidden until the big one docks into it (title-dock.js).
+                    if (window.CSS && CSS.supports('animation-timeline: scroll()') && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.documentElement.classList.add('td-soon');
+                }
             } catch (e) {}
         })();
     </script>
@@ -130,11 +134,12 @@
                  gets the sign-in form alone. -->
             <div class="landing">
                 <header class="ld-top">
-                    <img src="icons/icon-192.png" alt="" width="36" height="36"><b>Pholia</b>
+                    <span class="ld-brand td-target" aria-hidden="true"><img src="icons/icon-192.png" alt="" width="36" height="36"><b>Pholia</b></span>
                     <a class="ld-btn ld-quiet" href="#login-form" data-ld-signin>Sign in</a>
                 </header>
                 <section class="ld-hero">
                     <div>
+                        <div class="ld-name td-name"><img src="icons/icon-512.png" alt="" width="512" height="512" data-td-to=".ld-brand img"><b data-td-to=".ld-brand b">Pholia</b></div>
                         <h1>Your audiobooks and podcasts, right where you left them.</h1>
                         <p>Pholia plays the audiobooks and podcasts on your own Audiobookshelf server. Use it in a browser, or put it on your home screen and it works like any other app.</p>
                         <div class="ld-row"><a class="ld-btn" href="#login-form" data-ld-signin>Sign in to your server</a><a class="ld-link" href="#ld-need" data-ld-need>What you’ll need</a></div>
@@ -585,6 +590,16 @@
         <div id="speed-tray" class="tray" role="group" aria-label="Playback speed" aria-hidden="true"></div>
     </div>
 
+    <script>
+        // The landing page's big name shrinks into the bar: nobody else loads it.
+        if (document.documentElement.classList.contains('newcomer')) (function () {
+            var s = document.createElement('script');
+            s.src = 'title-dock.js?v=dev';
+            s.onload = function () { TitleDock({ scroller: document.getElementById('login-screen') }); };
+            s.onerror = function () { document.documentElement.classList.remove('td-soon'); };
+            document.head.appendChild(s);
+        })();
+    </script>
     <script src="api.js?v=dev"></script>
     <script src="account.js?v=dev"></script>
     <script src="player.js?v=dev"></script>
