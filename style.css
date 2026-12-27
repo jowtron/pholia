@@ -1757,6 +1757,7 @@ html[data-wc="wide"] .tab .ic { width: 22px; height: 22px; }
 html[data-wc="wide"] .tab.active { background: var(--card-bg); }
 html[data-wc="wide"] .rail-libs { display: flex; flex-direction: column; gap: 1px; margin: 2px 0 4px; }
 .rail-libs button { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px 0 46px; border-radius: 10px; font-size: 14.5px; font-weight: 600; color: var(--text-muted); text-align: left; }
+.rail-libs button img { width: 20px; height: 20px; margin-left: -33px; margin-right: 5px; flex-shrink: 0; }
 .rail-libs button span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rail-libs button small { font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-faint); }
 .rail-libs button.on { color: var(--accent); }

@@ -3832,7 +3832,7 @@ const App = {
             const content = document.getElementById('content');
             const total = content.querySelector('[data-total]')?.dataset.total;
             document.getElementById('lib-count').textContent = total ? Number(total).toLocaleString() : '';
-            if (total && this._libTotals[libId] !== total) { this._libTotals[libId] = total; this._paintRail(); }
+            if (total) this._setLibTotals({ [libId]: total });
             content.querySelector('[data-lib-sort]')?.addEventListener('click', (e) => this._libSortMenu(e.currentTarget));
             const find = content.querySelector('[data-find-podcasts]');
             find?.classList.toggle('hidden', !this._canFindPodcasts());
@@ -9751,10 +9751,51 @@ const App = {
         this._paintFsTabs();
     },
 
-    // The sidebar's libraries (the library menu, as a list) and what is lit.
+    // How many each library holds, for the sidebar. The server's list of
+    // libraries doesn't say, so each is asked for one item and its total.
+    // Remembered per server and user: a reload shows the last known numbers
+    // at once, and they are asked for again at most every 5 minutes.
     _libTotals: {},
+    _libTotalsFor: null,
+    _libTotalsKey() { return `pholia_lib_totals:${ABS.serverUrl}|${localStorage.getItem('pholia_username') || ''}`; },
+    _readLibTotals() {
+        const who = this._libTotalsKey();
+        if (this._libTotalsFor === who) return who;
+        this._libTotalsFor = who;
+        this._libTotalsAsked = null;
+        try { this._libTotals = JSON.parse(localStorage.getItem(who) || '{}') || {}; } catch { this._libTotals = {}; }
+        return who;
+    },
+    _setLibTotals(totals) {
+        const who = this._readLibTotals();
+        const next = { ...this._libTotals };
+        for (const [id, n] of Object.entries(totals)) next[id] = Number(n);
+        if (JSON.stringify(next) === JSON.stringify(this._libTotals)) return;
+        this._libTotals = next;
+        try { localStorage.setItem(who, JSON.stringify(next)); } catch {}
+        this._paintRail();
+    },
+    _wantLibTotals() {
+        if (this._wc !== 'wide' || (this.libraries || []).length < 2) return;
+        const who = this._readLibTotals(), ids = this.libraries.map(l => l.id).join('\n');
+        const asked = this._libTotalsAsked;
+        if (asked && asked.ids === ids && Date.now() - asked.at < 300000) return;
+        this._libTotalsAsked = { ids, at: Date.now() };
+        // After the page itself: these can wait, the page on screen can't.
+        setTimeout(async () => {
+            const got = {};
+            await Promise.all(ids.split('\n').map(async (id) => {
+                try { const r = await ABS.getLibraryItems(id, 0, 1); if (Number.isFinite(r?.total)) got[id] = r.total; } catch {}
+            }));
+            // Signed in elsewhere meanwhile: not this account's numbers.
+            if (who !== this._libTotalsKey()) return;
+            if (Object.keys(got).length) this._setLibTotals(got); else this._libTotalsAsked = null;
+        }, 1200);
+    },
+    // The sidebar's libraries (the library menu, as a list) and what is lit.
     _paintRail() {
         if (this._wc === 'compact') return;
+        this._wantLibTotals();
         const box = document.getElementById('rail-libs');
         const libs = this.libraries || [];
         const inLib = this._dockTab(this.currentTab) === 'library' && this.currentTab !== 'add';
@@ -9764,6 +9805,7 @@ const App = {
             box.innerHTML = libs.length < 2 ? '' : libs.map(l => {
                 const n = this._libTotals[l.id];
                 return `<button type="button" data-lib="${esc(l.id)}" class="${inLib && l.id === this.currentLibraryId ? 'on' : ''}"${inLib && l.id === this.currentLibraryId ? ' aria-current="true"' : ''}>`
+                    + (/\baudible\b/i.test(l.name) ? '<img src="icons/audible.svg" alt="" width="20" height="20">' : '')
                     + `<span>${esc(l.name)}</span>${n ? `<small>${Number(n).toLocaleString()}</small>` : ''}</button>`;
             }).join('');
         }
