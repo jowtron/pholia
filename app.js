@@ -9805,7 +9805,7 @@ const App = {
             box.innerHTML = libs.length < 2 ? '' : libs.map(l => {
                 const n = this._libTotals[l.id];
                 return `<button type="button" data-lib="${esc(l.id)}" class="${inLib && l.id === this.currentLibraryId ? 'on' : ''}"${inLib && l.id === this.currentLibraryId ? ' aria-current="true"' : ''}>`
-                    + (/\baudible\b/i.test(l.name) ? '<img src="icons/audible.svg" alt="" width="20" height="20">' : '')
+                    + (/\baudible\b/i.test(l.name) ? '<img src="icons/audible.svg" alt="" width="20" height="20">' : l.mediaType === 'podcast' ? icon('podcast') : '')
                     + `<span>${esc(l.name)}</span>${n ? `<small>${Number(n).toLocaleString()}</small>` : ''}</button>`;
             }).join('');
         }
@@ -11887,6 +11887,7 @@ const Offline = {
 // Line icons (24 px, .ic in style.css; the `f` parts are solid). For markup
 // built here; index.html has its own copies.
 const ICONS = {
+    podcast: '<rect x="8.25" y="2.5" width="7.5" height="11.5" rx="3.75"/><path d="M10.9 7.2h2.2"/><path d="M5 11.5a7 7 0 0 0 14 0M12 18.5v3M8.5 21.5h7"/>',
     play: '<path class="f" d="M8 5.2v13.6a1 1 0 0 0 1.5.86l11-6.8a1 1 0 0 0 0-1.72l-11-6.8A1 1 0 0 0 8 5.2z"/>',
     pause: '<rect class="f" x="6" y="5" width="4.2" height="14" rx="1.2"/><rect class="f" x="13.8" y="5" width="4.2" height="14" rx="1.2"/>',
     moonf: '<path class="f" d="M20.6 14.6a.8.8 0 0 0-1-.9A7.2 7.2 0 0 1 10.3 4.4a.8.8 0 0 0-.9-1A8.8 8.8 0 1 0 20.6 14.6z"/>',
