@@ -29,8 +29,12 @@ const App = {
             box.style.setProperty('--ar', ar.toFixed(4));
             this._coverSeen(box, ar);
         }, true);
+        // The page the window was opened or reloaded on (#book:…), read before
+        // anything rewrites the address; opened once signed in (_openStartAddr).
+        this._startAddr = this._parseAddr(location.hash);
         Player.init();
         this.bindEvents();
+        this._applyLayout();
         this.applyTabVisibility();
         this._consumePholiaHandoff();
         this.tryAutoLogin();
@@ -523,7 +527,37 @@ const App = {
             if (e.target.classList?.contains('h-scroll')) this._markShelves(e.target);
         }, true);
         this._watchPageScroll(document.getElementById('content'));
-        window.addEventListener('resize', () => this._markShelves());
+        window.addEventListener('resize', () => { this._applyLayout(true); this._markShelves(); });
+        // Something was loaded into the player, or the main screen came or
+        // went: the panel appears with the first Resume.
+        new MutationObserver(() => this._applyLayout()).observe(document.getElementById('main-screen'), { attributes: true, attributeFilter: ['class'] });
+        window.addEventListener('popstate', (e) => this._onPopState(e));
+
+        // The rail's foot and the sidebar's libraries (wide classes).
+        document.getElementById('rail-downloads').addEventListener('click', () => this.showDownloads());
+        document.getElementById('rail-settings').addEventListener('click', () => this.showSettings());
+        document.getElementById('rail-keys').addEventListener('click', () => this.showKeys());
+        document.getElementById('rail-add').addEventListener('click', () => this.toggleAdd());
+        document.getElementById('rail-libs').addEventListener('click', (e) => {
+            const id = e.target.closest('[data-lib]')?.dataset.lib;
+            if (id) this.openLibraryAt(id);
+        });
+        document.addEventListener('contextmenu', (e) => {
+            if (this._wc === 'compact' || !(e.target instanceof Element)) return;
+            const el = e.target.closest('#content .grid-item[data-id], #content .card[data-id], #search-results .card[data-id]');
+            if (el && this._coverMenu(el, e.clientX, e.clientY)) { e.preventDefault(); e.stopPropagation(); return; }
+            // A row's own menu marks the row as long-pressed to swallow the
+            // click that ends a press; a right-click ends in none.
+            const row = e.target.closest('.episode-row, .grid-item, .card');
+            if (row) setTimeout(() => { row._longPressed = false; }, 0);
+        }, true);
+        // A list above the bar closes on a press anywhere else.
+        document.addEventListener('pointerdown', (e) => {
+            if (this._fsMode() === 'card' && e.target instanceof Element && !e.target.closest('#fs-player, #player-bar, .menu, .tray')) this._closeCard();
+        }, true);
+        this._watchReachable();
+        this._watchPlace();
+        this._wireRailTip();
 
         // Search
         document.getElementById('search-cancel').addEventListener('click', () => this._leaveSearch());
@@ -660,11 +694,24 @@ const App = {
 
         // Mini player
         document.getElementById('player-bar').addEventListener('click', e => {
-            if (!e.target.closest('.pp-controls, .pp-sleep-btn, .pp-scrubber')) {
+            if (!e.target.closest('.pp-controls, .pp-sleep-btn, .pp-scrubber, .pp-tools')) {
                 this.openFullscreen();
             }
         });
         document.getElementById('pp-play').addEventListener('click', e => { e.stopPropagation(); Player.toggle(); });
+        // The bar's own buttons (wide classes; not drawn on a phone).
+        for (const [id, fn] of [
+            ['pp-rewind', () => Player.skip(-Player.skipDuration, 'bar-rewind-btn')], ['pp-forward', () => Player.skip(Player.skipDuration, 'bar-forward-btn')],
+            ['pp-prev-ch', () => Player.prevChapter()], ['pp-next-ch', () => Player.nextChapter()],
+            ['pp-speed', () => this.openTray('speed')], ['pp-sleep2', () => this.openTray('sleep')],
+            ['pp-chapters', () => this.toggleList('chapters')], ['pp-queue', () => this.toggleList('queue')],
+            ['pp-panel', () => this.togglePanel(true)], ['pp-expand', () => this.toggleLarge(true)],
+        ]) document.getElementById(id).addEventListener('click', (e) => { e.stopPropagation(); fn(); });
+        document.getElementById('fs-expand').addEventListener('click', () => this.toggleLarge(true));
+        document.getElementById('fs-tabs').addEventListener('click', (e) => {
+            const pane = e.target.closest('[data-pane]')?.dataset.pane;
+            if (pane) this.showFsStage(pane);
+        });
 
         // The rails. `dragging` keeps the tick off the knob while it is held.
         const wireRail = (id, which) => {
@@ -716,14 +763,10 @@ const App = {
             e.stopPropagation();
             this._dozeTap(b.dataset.doze);
         });
-        document.addEventListener('keydown', e => {
-            if (e.key !== 'Escape') return;
-            if (this._menu) this.closeMenu();
-            else if (this._tray) this.closeTray(); else this._toggleFsMenu(false);
-        });
+        document.addEventListener('keydown', e => this._onKey(e));
 
         // Fullscreen player
-        document.getElementById('fs-close').addEventListener('click', () => this.closeFullscreen());
+        document.getElementById('fs-close').addEventListener('click', () => this.closeFullscreen({ hide: true }));
         document.getElementById('fs-play').addEventListener('click', () => Player.toggle());
         document.getElementById('fs-rewind').addEventListener('click', () => Player.skip(-Player.skipDuration, 'fs-rewind-btn'));
         document.getElementById('fs-forward').addEventListener('click', () => Player.skip(Player.skipDuration, 'fs-forward-btn'));
@@ -754,7 +797,7 @@ const App = {
         const coverWrap = document.getElementById('fs-cover-wrap');
         const coverTap = () => {
             if (this._fsDragged) { this._fsDragged = false; return; }
-            if (this._fsPaneOpen()) this.showFsStage('cover');
+            if (this._fsPaneOpen() && !this._fsSide()) this.showFsStage('cover');
             else if (Player.sleepActive()) Player.extendSleep(5);
             else this.showFsDetails(true);
         };
@@ -1470,6 +1513,9 @@ const App = {
         // caller runs switchTab('home') straight after this, which empties
         // the nav stack, and the episode page must land on top of it.
         setTimeout(() => this._maybeOpenPendingEpisode(), 0);
+        // After the callers' switchTab too: the page the address names (wide classes).
+        setTimeout(() => this._openStartAddr(), 0);
+        this._applyLayout();
         this._paintDoze();   // the sleep timer's last stop, from before the page was reloaded
     },
 
@@ -2576,6 +2622,7 @@ const App = {
         $('abb-btn').classList.toggle('active', tab === 'add');
         $('search-overlay').classList.toggle('hidden', root !== 'search');
         if (!page) $('page-more').classList.add('hidden');
+        this._paintRail();
         this._paintDoze();
     },
     _syncEyebrow() {
@@ -2606,6 +2653,7 @@ const App = {
             }
         }
         this._syncChrome();
+        this._histSync();
 
         switch (tab) {
             case 'home': this.showHome(); break;
@@ -2687,15 +2735,24 @@ const App = {
     // own. It must call pushNav BEFORE its first await for that to hold.
     pushNav(title, render) {
         this.checkForSwUpdate();
-        if (this._navRestoring) { this.setNavTop(title, render); return; }
+        // What the page is, for its address (a page sets _navAddr just before).
+        const addr = this._navAddr || null;
+        this._navAddr = null;
+        if (this._navRestoring) {
+            this.setNavTop(title, render);
+            const top = this.navStack[this.navStack.length - 1];
+            if (top && addr) top.addr = addr;
+            return;
+        }
         // Where the page being left was scrolled to, for Back.
         const y = document.getElementById('content').scrollTop;
         const below = this.navStack[this.navStack.length - 1];
         if (below) below.scroll = y; else this._rootScroll = { tab: this.currentTab, y };
         this._pageChange = 0;
-        this.navStack.push({ title, render: render || null });
+        this.navStack.push({ title, render: render || null, addr });
         this.closeMenu();
         this._syncChrome();
+        this._histSync();
     },
 
     // Retitle the level being shown (a detail view only learns its title
@@ -2711,7 +2768,24 @@ const App = {
         document.getElementById('header-title').textContent = title;
     },
 
+    // With browser history on (wide classes) the browser goes back one entry
+    // too, when that entry is the page this lands on; otherwise the landing
+    // is a new entry. Still synchronous: see "Browser history" below.
     goBack() {
+        if (!this._histOn() || !this._histStarted || this._histMute) { this._goBackNow(); return; }
+        const to = this.navStack.length ? { tab: this.currentTab, stack: this.navStack.slice(0, -1) }
+            : this.currentTab === 'add' ? { tab: this._addReturnTab, stack: [] } : null;
+        if (!to) return;
+        const prev = this._histLog[this._histIdx - 1], cur = this._histLog[this._histIdx];
+        if (!this._histSame(prev, to.tab, this.currentLibraryId, to.stack)) { this._goBackNow(); this._histSync(); return; }
+        if (cur) cur.scroll = this._scrollNow();
+        this._histMute = true;
+        try { this._goBackNow(); } finally { this._histMute = false; }
+        this._histIdx--;
+        this._histSkip++;
+        history.back();
+    },
+    _goBackNow() {
         if (this.navStack.length) {
             const reopen = this._searchReopen;
             this.navStack.pop();
@@ -3758,6 +3832,7 @@ const App = {
             const content = document.getElementById('content');
             const total = content.querySelector('[data-total]')?.dataset.total;
             document.getElementById('lib-count').textContent = total ? Number(total).toLocaleString() : '';
+            if (total && this._libTotals[libId] !== total) { this._libTotals[libId] = total; this._paintRail(); }
             content.querySelector('[data-lib-sort]')?.addEventListener('click', (e) => this._libSortMenu(e.currentTarget));
             const find = content.querySelector('[data-find-podcasts]');
             find?.classList.toggle('hidden', !this._canFindPodcasts());
@@ -3972,6 +4047,7 @@ const App = {
     _playlistSaves: 0,
     _epProgressLast: null,
     async showPlaylist(id) {
+        this._navAddr = this._addr('playlist', id);
         this.pushNav('Playlist', () => this.showPlaylist(id));
         const top = this.navStack[this.navStack.length - 1];
         const content = document.getElementById('content');
@@ -4609,6 +4685,7 @@ const App = {
     },
 
     async showSeriesDetail(seriesId, seriesName, libId = null) {
+        this._navAddr = this._addr('series', libId || '', seriesId, seriesName);
         this.pushNav(seriesName, () => this.showSeriesDetail(seriesId, seriesName, libId));
         let books = this._seriesCache[seriesId];
         if (!books) {
@@ -4652,6 +4729,7 @@ const App = {
         // Pushed before the fetch, like showItem: the back button has to be
         // live while the request is in flight, and pushNav must run before
         // the first await for a restore to update this level in place.
+        this._navAddr = this._addr('collection', collectionId);
         this.pushNav('Collection', () => this.showCollectionDetail(collectionId));
         this.showLoading();
         try {
@@ -4694,6 +4772,7 @@ const App = {
     },
 
     async showAuthorDetail(authorId, authorName) {
+        this._navAddr = this._addr('author', authorId, authorName);
         this.pushNav(authorName, () => this.showAuthorDetail(authorId, authorName));
         this.showLoading();
         try {
@@ -4724,6 +4803,7 @@ const App = {
     // this year's review. Charts are inline SVG: no library, and they take
     // the theme's colours from CSS.
     async showStats() {
+        this._navAddr = 'stats';
         this.pushNav('Listening stats', () => this.showStats());
         this.showLoading();
         try {
@@ -5213,7 +5293,7 @@ const App = {
             } else {
                 await Player.startItem(item, null, sessionP);
                 Player._logMark('started', Date.now() - t0);
-                if (openPlayer) this.openFullscreen();
+                if (openPlayer) this.openFullscreen(true);
             }
         } catch (e) {
             console.error('Quick play failed', e);
@@ -5223,6 +5303,7 @@ const App = {
     // ── Item detail ──
     async showItem(itemId) {
         this._podPanelFor = null;
+        this._navAddr = this._addr('book', itemId);
         this.pushNav('Loading...', () => this.showItem(itemId));
         this.showLoading();
         try {
@@ -5641,6 +5722,7 @@ const App = {
         const meta = item.media?.metadata || {};
         const episodes = this._sortEpisodes([...(item.media?.episodes || [])], this._podSort(item.id));
         this.setNavTop(meta.title || 'Unknown', () => this._reloadPodcast(item.id));
+        this._setAddr(this._addr('show', item.id));
         // Downloads as last known; settled in place below when the scan lands.
         const dl = this._dlIdsNow();
         const progress = await this._episodeProgress();
@@ -6819,7 +6901,8 @@ const App = {
             tab: this._epPage?.episodeId === ep.id ? this._epPage.tab : opts.tab,
         });
         const navTitle = item.media?.metadata?.title || 'Episode';
-        if (opts.pushed) this.setNavTop(navTitle, render); else this.pushNav(navTitle, render);
+        this._navAddr = this._addr('episode', item.id, ep.id);
+        if (opts.pushed) { this._navAddr = null; this.setNavTop(navTitle, render); } else this.pushNav(navTitle, render);
         this._applyNotesMemo(item.id, ep);
         // Downloads as last known (_dlIdsNow); a fresh scan that disagrees
         // redraws the page once it lands (below).
@@ -6908,6 +6991,7 @@ const App = {
     // built from what the phone holds: the episode in the player, or a
     // downloaded copy.
     async openEpisodeById(itemId, episodeId, opts = {}) {
+        this._navAddr = this._addr('episode', itemId, episodeId);
         this.pushNav('Episode', () => this.openEpisodeById(itemId, episodeId, opts));
         this.showLoading();
         let show = null, ep = null;
@@ -9294,6 +9378,7 @@ const App = {
     // What is on this phone: whole books and episodes first, then what
     // playing has cached part of. Settings keeps its plain list with sizes.
     async showDownloads() {
+        this._navAddr = 'downloads';
         this.pushNav('Downloads', () => this.showDownloads());
         const level = this.navStack[this.navStack.length - 1];
         const here = () => this.navStack[this.navStack.length - 1] === level;
@@ -9337,7 +9422,7 @@ const App = {
                 again();
             });
             li.querySelector('.episode-open').addEventListener('click', () => {
-                if (!item.episodeId) { this.pushNav(item.media?.metadata?.title || 'Book', () => this.showBookDetail(item)); this.showBookDetail(item); }
+                if (!item.episodeId) { this._navAddr = this._addr('book', item.id); this.pushNav(item.media?.metadata?.title || 'Book', () => this.showBookDetail(item)); this.showBookDetail(item); }
                 else this.openEpisodeById(item.id, item.episodeId);
             });
             li.querySelector('.episode-playbtn').addEventListener('click', () => {
@@ -9423,16 +9508,671 @@ const App = {
         };
     },
 
-    // ── Fullscreen player ──
-    openFullscreen() {
+    // ── Wide screens (2026-12-27) ──
+    // The width class comes from the room the app has, never from the device:
+    // compact (under 600 wide or under 500 high) is the phone layout and runs
+    // none of this; medium has the rail and a player bar; expanded and wide
+    // stand the player beside the page as a panel when the window is 600 or
+    // more high. _applyLayout is the only place that decides where the
+    // player is drawn, from four things: the class, whether something is
+    // loaded, "the full-window player is open" (_fsWanted, the phone's player
+    // and the large one) and "the panel is shown" (pholia_panel). Nothing is
+    // torn down for a layout change: the audio element, the page, its scroll
+    // and the player's stage (#fs-player's own classes) all stay.
+    _wc: 'compact',
+    _panelOk: false,
+    _fsWanted: false,
+    _large: false,       // the large player, asked for where the panel stands
+    _sidePrev: null,     // the stage as it was before the large player forced a list open
+    _cardOpen: false,    // a list was asked for above the bar (a list left open in a panel that went away is not shown)
+    _widthClass() {
+        const el = document.getElementById('app');
+        const w = el.clientWidth || window.innerWidth, h = el.clientHeight || window.innerHeight;
+        return { w, h, wc: w < 600 || h < 500 ? 'compact' : w < 900 ? 'medium' : w < 1280 ? 'expanded' : 'wide' };
+    },
+    _panelPref() { try { return localStorage.getItem('pholia_panel') !== 'hidden'; } catch { return true; } },
+    _fsShown() { return !document.getElementById('fs-player').classList.contains('hidden'); },
+    // Where the player column is: 'full' (the phone's), 'panel', 'large', 'card' (a list above the bar), or null.
+    _fsMode() { return document.documentElement.dataset.fs || null; },
+    _fsSide() { return document.documentElement.hasAttribute('data-side'); },
+
+    _applyLayout(resized) {
+        const root = document.documentElement, fs = document.getElementById('fs-player');
+        const { w, h, wc } = this._widthClass();
+        const loaded = !!Player.item && document.getElementById('main-screen').classList.contains('active');
+        const panelOk = (wc === 'expanded' || wc === 'wide') && h >= 600;
+        // Unfolding shows the panel, not the large player; folding with the
+        // large player open keeps a player open.
+        if (panelOk && !this._panelOk) this._large = false;
+        if (!panelOk && this._panelOk && this._large) { this._fsWanted = true; this._large = false; }
+        if (!loaded) this._large = false;
+        const paneOpen = fs.classList.contains('pane-open');
+        let mode = null, player = '';
+        if (!loaded) player = wc === 'compact' ? '' : 'none';
+        else if (wc === 'compact') mode = this._fsWanted ? 'full' : null;
+        else if (panelOk) {
+            player = this._panelPref() ? 'panel' : 'bar';
+            mode = this._large ? 'large' : player === 'panel' ? 'panel' : paneOpen && this._cardOpen ? 'card' : null;
+        } else {
+            player = 'bar';
+            mode = this._fsWanted ? 'large' : paneOpen && this._cardOpen ? 'card' : null;
+        }
+        if (mode !== 'card') this._cardOpen = false;
+        const side = mode === 'large' && w >= 900;
+        const was = { wc: this._wc, mode: this._fsMode(), side: this._fsSide(), player: root.dataset.player || '', panelOk: this._panelOk };
+        const same = was.wc === wc && was.mode === mode && was.side === side && was.player === player && was.panelOk === panelOk;
+        this._wc = wc;
+        this._panelOk = panelOk;
+        if (same && root.dataset.wc === wc) { if (resized) this._keepPlace(() => {}, true); this._paintBar(); return; }
+
+        const apply = () => {
+            root.dataset.wc = wc;
+            root.toggleAttribute('data-wide', wc !== 'compact');
+            root.toggleAttribute('data-panel-ok', panelOk);
+            if (player) root.dataset.player = player; else delete root.dataset.player;
+            if (mode) root.dataset.fs = mode; else delete root.dataset.fs;
+            root.toggleAttribute('data-side', side);
+            // No animation between classes: the system animates a fold, the
+            // app lays out once for the new size.
+            if (was.mode && mode && was.mode !== mode) {
+                fs.classList.add('relayout');
+                clearTimeout(this._relayoutT);
+                this._relayoutT = setTimeout(() => fs.classList.remove('relayout'), 80);
+            }
+            fs.classList.toggle('hidden', !mode);
+            document.body.classList.toggle('fs-open', mode === 'full' || mode === 'large');
+        };
+        // The page keeps its place by its first visible row, not by its
+        // offset: rows change height when the columns do.
+        if (resized || was.wc !== wc || was.player !== player || (was.mode === 'large') !== (mode === 'large')) this._keepPlace(apply, resized); else apply();
+
+        // The large player shows a list beside the cover, always: open one on
+        // the way in, and put the stage back as it was on the way out.
+        if (side && !was.side) {
+            this._sidePrev = this._fsPaneOpen() || 'cover';
+            this.showFsStage(this._sidePrev === 'cover' ? this._sideList() : this._sidePrev);
+        } else if (!side && was.side) {
+            const prev = this._sidePrev;
+            this._sidePrev = null;
+            if (prev === 'cover' && mode !== 'card') this.showFsStage('cover', { force: true });
+        }
+        if (mode && !was.mode) {
+            // What openFullscreen always did on the way in.
+            this._renderFsDetails();
+            this.paintSleep();
+            this._paintDoze();
+            Player.updateUI();
+        }
+        if (mode) this._layoutFsCover();
+        if (was.wc !== wc) {
+            // A drag in progress is dropped where it was; a menu's anchor has moved.
+            for (const id of ['fs-seek', 'pp-seek']) delete document.getElementById(id).dataset.dragging;
+            this.closeMenu();
+            if ((was.wc === 'compact') !== (wc === 'compact')) this._wideTips(wc !== 'compact');
+            this._makeReachable();
+        }
+        this._paintRail();
+        this._paintBar();
+        this._paintFsTabs();
+        this._markShelves();
+    },
+
+    // The first visible row of a scroller, and where it sits.
+    _placeOf(box) {
+        if (!box || box.scrollTop <= 0 || !box.clientHeight) return null;
+        const top = box.getBoundingClientRect().top;
+        for (const el of box.querySelectorAll('li, .grid-item, .list-item, .tr-cue, h3, p')) {
+            const r = el.getBoundingClientRect();
+            if (!r.height || r.bottom <= top + 1) continue;
+            // Not the side column of a book or a show: it stands still (or
+            // sticks) while the column beside it is what is being read.
+            const col = el.closest('.book-page > *, .show-page > *');
+            if (col && getComputedStyle(col).float !== 'none') continue;
+            return { box, el, off: r.top - top };
+        }
+        return null;
+    },
+    // Run a layout change and put the first visible row of each scroller
+    // back where it was: rows change height when the columns do, so the
+    // offset alone would land somewhere else. `resized`: the window has
+    // already changed size and the page has already been laid out for it
+    // (media and container queries run before any script), so the row is
+    // the one noted when scrolling last stopped (_watchPlace).
+    _keepPlace(change, resized) {
+        const marks = [];
+        for (const id of ['content', 'search-results']) {
+            const box = document.getElementById(id);
+            const m = resized ? this._places.get(box) : this._placeOf(box);
+            if (m && m.el.isConnected && box.clientHeight) marks.push(m);
+        }
+        change();
+        for (const m of marks) {
+            const now = m.el.getBoundingClientRect().top - m.box.getBoundingClientRect().top;
+            if (Math.abs(now - m.off) > 0.5) m.box.scrollTop += now - m.off;
+        }
+    },
+    _places: new Map(),
+    _watchPlace() {
+        // Only where the window can change class: a phone's screen is
+        // compact whichever way it is held, and gets no scroll listener.
+        if (Math.min(screen.width, screen.height) < 500) return;
+        for (const id of ['content', 'search-results']) {
+            const box = document.getElementById(id);
+            let t = 0;
+            const note = () => { const m = this._placeOf(box); if (m) this._places.set(box, m); else this._places.delete(box); };
+            box.addEventListener('scroll', () => { clearTimeout(t); t = setTimeout(note, 120); }, { passive: true });
+        }
+    },
+
+    // The large player: over the whole window, the lists beside the player
+    // from 900 wide. F, the panel's expand button, or the bar where there is
+    // no panel.
+    toggleLarge(on) {
+        if (!Player.item || this._wc === 'compact') return;
+        const isOn = this._fsMode() === 'large';
+        if (on === undefined) on = !isOn;
+        if (on === isOn) return;
+        this.closeTray();
+        this._toggleFsMenu(false);
+        if (on) {
+            if (this._panelOk) this._large = true; else this._fsWanted = true;
+        } else {
+            // Under 900 it was the phone's player: it goes back to its cover.
+            if (!this._fsSide()) this._resetFsStage();
+            this._large = false;
+            this._fsWanted = false;
+        }
+        this._applyLayout();
+    },
+    // P, the panel's top-left button, the bar's cover.
+    togglePanel(show) {
+        if (!Player.item || !this._panelOk || this._fsMode() === 'large') return;
+        if (show === undefined) show = !this._panelPref();
+        try { localStorage.setItem('pholia_panel', show ? 'shown' : 'hidden'); } catch {}
+        if (!show) { this.closeTray(); this._toggleFsMenu(false); this._resetFsStage(); }
+        this._applyLayout();
+    },
+    // Chapters, Up next or the transcript: in the player where it is showing,
+    // else as a card above the bar (C, U and the bar's buttons).
+    toggleList(pane) {
+        if (!Player.item || (pane === 'chapters' && !Player.chapters.length)) return;
+        const mode = this._fsMode(), open = this._fsPaneOpen();
+        if (mode && mode !== 'card') { this.showFsStage(open === pane ? 'cover' : pane); return; }
+        this._cardOpen = !(mode === 'card' && open === pane);
+        this.showFsStage(this._cardOpen ? pane : 'cover', { force: true });
+        this._applyLayout();
+    },
+    _closeCard() {
+        if (this._fsMode() !== 'card') return false;
+        this._resetFsStage();
+        this._applyLayout();
+        return true;
+    },
+    // A closed player goes back to its cover, and a long transcript's
+    // thousands of nodes are not kept for it.
+    _resetFsStage() {
+        this.showFsStage('cover', { force: true });
+        this._fsTr = null;
+        document.getElementById('fs-transcript').innerHTML = '';
+    },
+    _sideList() {
+        const pane = document.getElementById('fs-player').dataset.pane;
+        if (pane === 'queue' || (pane === 'transcript' && this._fsHasTranscript())) return pane;
+        return Player.chapters?.length ? 'chapters' : 'queue';
+    },
+    _paintFsTabs() {
+        const mode = this._fsMode();
+        if (mode !== 'card' && !this._fsSide()) return;
+        const open = this._fsPaneOpen(), has = { chapters: !!Player.chapters?.length, transcript: this._fsHasTranscript(), queue: true };
+        for (const b of document.querySelectorAll('#fs-tabs [data-pane]')) {
+            const on = b.dataset.pane === open;
+            if (b.hidden !== !has[b.dataset.pane]) b.hidden = !has[b.dataset.pane];
+            if (b.classList.contains('on') !== on) b.classList.toggle('on', on);
+        }
+    },
+
+    // The bar's own buttons, on the player's tick: only what changed.
+    _paintBar() {
+        if (this._wc === 'compact') return;
+        const bar = document.getElementById('player-bar');
+        const spd = (Player.audio?.playbackRate || 1) + '×';
+        const el = document.getElementById('pp-spd');
+        if (el.textContent !== spd) el.textContent = spd;
+        const noCh = !Player.chapters?.length;
+        if (bar.classList.contains('no-chapters') !== noCh) bar.classList.toggle('no-chapters', noCh);
+        const open = this._fsMode() === 'card' ? this._fsPaneOpen() : null;
+        for (const [id, pane] of [['pp-chapters', 'chapters'], ['pp-queue', 'queue']]) {
+            const b = document.getElementById(id), v = String(open === pane);
+            if (b.getAttribute('aria-pressed') !== v) b.setAttribute('aria-pressed', v);
+        }
+        this._paintFsTabs();
+    },
+
+    // The sidebar's libraries (the library menu, as a list) and what is lit.
+    _libTotals: {},
+    _paintRail() {
+        if (this._wc === 'compact') return;
+        const box = document.getElementById('rail-libs');
+        const libs = this.libraries || [];
+        const inLib = this._dockTab(this.currentTab) === 'library' && this.currentTab !== 'add';
+        const key = libs.map(l => `${l.id}|${l.name}|${this._libTotals[l.id] ?? ''}`).join('\n') + '\n' + (inLib ? this.currentLibraryId : '');
+        if (key !== this._railKey) {
+            this._railKey = key;
+            box.innerHTML = libs.length < 2 ? '' : libs.map(l => {
+                const n = this._libTotals[l.id];
+                return `<button type="button" data-lib="${esc(l.id)}" class="${inLib && l.id === this.currentLibraryId ? 'on' : ''}"${inLib && l.id === this.currentLibraryId ? ' aria-current="true"' : ''}>`
+                    + `<span>${esc(l.name)}</span>${n ? `<small>${Number(n).toLocaleString()}</small>` : ''}</button>`;
+            }).join('');
+        }
+        const add = document.getElementById('rail-add');
+        add.classList.toggle('hidden', !this.abbAvailable);
+        add.classList.toggle('active', this.currentTab === 'add');
+    },
+
+    // Tooltips that name the key. Titles only: nothing a phone would see.
+    WIDE_TIPS: {
+        'fs-play': 'Play or pause (Space)', 'pp-play': 'Play or pause (Space)', 'fs-rewind': 'Back (←)', 'pp-rewind': 'Back (←)', 'fs-forward': 'Forward (→)', 'pp-forward': 'Forward (→)',
+        'fs-prev-ch': 'Previous chapter (Shift ←)', 'pp-prev-ch': 'Previous chapter (Shift ←)', 'fs-next-ch': 'Next chapter (Shift →)', 'pp-next-ch': 'Next chapter (Shift →)',
+        'fs-speed': 'Speed (< and >)', 'pp-speed': 'Speed (< and >)', 'fs-sleep': 'Sleep timer (S)', 'pp-sleep2': 'Sleep timer (S)', 'fs-view-chapters': 'Chapters (C)', 'pp-chapters': 'Chapters (C)',
+        'fs-view-queue': 'Up next (U)', 'pp-queue': 'Up next (U)', 'fs-expand': 'Large player (F)', 'pp-expand': 'Large player (F)', 'pp-panel': 'Show the player beside the page (P)',
+        'fs-more': 'More', 'back-btn': 'Back', 'rail-keys': 'Keyboard shortcuts (?)', 'rail-downloads': 'Downloads', 'rail-settings': 'Settings', 'rail-add': 'Add from AudioBookBay',
+    },
+    _wideTips(on) {
+        for (const [id, tip] of Object.entries(this.WIDE_TIPS)) {
+            const el = document.getElementById(id);
+            if (!el) continue;
+            if (on) { if (el._tip0 === undefined) el._tip0 = el.getAttribute('title'); el.title = tip; }
+            else if (el._tip0 !== undefined) { if (el._tip0 == null) el.removeAttribute('title'); else el.title = el._tip0; el._tip0 = undefined; }
+        }
+        const tabs = { home: 'Listen (1)', library: 'Library (2)', search: 'Search (3, or /)' };
+        document.querySelectorAll('#tab-bar .tab').forEach(t => { if (on) t.title = tabs[t.dataset.tab] || ''; else t.removeAttribute('title'); });
+        this._labelFsClose();
+    },
+    _labelFsClose() {
+        const el = document.getElementById('fs-close'), mode = this._fsMode();
+        const label = mode === 'panel' ? 'Hide the player' : 'Close player';
+        if (el.getAttribute('aria-label') !== label) el.setAttribute('aria-label', label);
+        if (this._wc !== 'compact') el.title = mode === 'panel' ? 'Hide the player (P)' : 'Close (Esc)'; else el.removeAttribute('title');
+    },
+
+    // Covers and list rows that are not buttons can be reached with Tab and
+    // opened with Enter. Only in the wide classes: on a phone a tap must
+    // leave the focus where it was.
+    _makeReachable() {
+        if (this._wc === 'compact') return;
+        for (const el of document.querySelectorAll('#content .grid-item:not([tabindex]), #content .card[data-id]:not([tabindex]), #content .list-item:not([tabindex]), #search-results .list-item:not([tabindex]), #search-results .card[data-id]:not([tabindex])')) el.tabIndex = 0;
+    },
+    _watchReachable() {
+        let due = false;
+        const run = () => { due = false; this._makeReachable(); };
+        const mo = new MutationObserver(() => { if (this._wc === 'compact' || due) return; due = true; requestAnimationFrame(run); });
+        for (const id of ['content', 'search-results']) mo.observe(document.getElementById(id), { childList: true, subtree: true });
+    },
+
+    // Right-click on a cover (wide classes): what a row's menu offers, for a
+    // book or a show. Without this the browser's own menu opened, or on a
+    // server where the caller may delete, the delete question at once.
+    _coverMenu(el, x, y) {
+        const id = el.dataset.id, type = el.dataset.type, epId = el.dataset.episodeId;
+        if (!id || type === 'series' || type === 'authors') return false;
+        const title = el.dataset.title || el.querySelector('.card-title, .item-title')?.textContent || '';
+        const isShow = type ? type === 'podcast' : (!el.closest('.listen') && this.currentMediaType === 'podcast');
+        const failed = (what) => (err) => alert(`${what} failed: ${err.message}`);
+        const items = [];
+        if (epId) {
+            items.push({ label: 'Play', act: () => this.playEpisode(id, epId) });
+            items.push({ label: 'Open the episode', act: () => this._openListenEpisode(id, epId) });
+            items.push({ label: 'Go to the show', act: () => this.showItem(id) });
+        } else if (isShow) {
+            items.push({ label: 'Open', act: () => this.showItem(id) });
+            if (this.shimFollows) items.push({ label: 'Unfollow…', danger: true, act: () => this.confirmUnfollow(id, title || 'this podcast') });
+            else if (this.shimCanDelete) items.push({ label: 'Unsubscribe…', danger: true, act: () => this.confirmUnsubscribe(id, title || 'this podcast') });
+        } else {
+            items.push({ label: 'Play', act: () => this.quickPlay(id) });
+            items.push({ label: 'Open', act: () => this.showItem(id) });
+            items.push({ label: 'Mark as finished', act: () => this._markBook(id, true).catch(failed('Change')) });
+            if (this.shimCanDelete) items.push({ label: 'Delete from pCloud…', danger: true, act: () => this.confirmDeleteItem(id, title || 'this book') });
+        }
+        // openMenu hangs a menu under its anchor: a point, here.
+        const at = { getBoundingClientRect: () => ({ left: x, right: x, top: y, bottom: y, width: 0, height: 0 }) };
+        this.openMenu(at, items, title);
+        if (this._menu) {
+            const w = this._menu.box.offsetWidth;
+            this._menu.box.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, x)) + 'px';
+        }
+        return true;
+    },
+
+    // The time under the pointer, over either rail.
+    _wireRailTip() {
+        const tip = document.createElement('div');
+        tip.className = 'rail-tip';
+        tip.hidden = true;
+        document.body.appendChild(tip);
+        for (const id of ['fs-seek', 'pp-seek']) {
+            const el = document.getElementById(id);
+            el.addEventListener('pointermove', (e) => {
+                if (this._wc === 'compact' || e.pointerType !== 'mouse' || !Player.item) { tip.hidden = true; return; }
+                const r = el.getBoundingClientRect();
+                // The input is half a knob wider than the rail at each end.
+                const f = Math.max(0, Math.min(1, (e.clientX - r.left - 11) / (r.width - 22)));
+                tip.textContent = formatTime(f * Player.getBarProgress().duration);
+                tip.style.left = Math.max(28, Math.min(window.innerWidth - 28, e.clientX)) + 'px';
+                tip.style.top = (r.top + r.height / 2 - 14) + 'px';
+                tip.hidden = false;
+            });
+            el.addEventListener('pointerleave', () => { tip.hidden = true; });
+        }
+    },
+
+    // ── Keys (wide classes; a phone answers Escape only, as before) ──
+    KEYS: [
+        [['Space', 'K'], 'Play or pause'], [['←', '→'], 'Back and forward'], [['Shift', '←', '→'], 'Previous and next chapter'], [['<', '>'], 'Slower and faster'],
+        [['C'], 'Chapters'], [['U'], 'Up next'], [['S'], 'Sleep timer'], [['F'], 'Large player'], [['P'], 'Show or hide the player beside the page'],
+        [['/'], 'Search (also ⌘K or Ctrl K)'], [['1', '2', '3'], 'Listen, Library, Search'], [['Enter'], 'Open the row or cover in focus'],
+        [['Shift', 'F10'], 'Its menu (or right-click)'], [['Esc'], 'Close the menu, list, or large player'], [['?'], 'This list'],
+    ],
+    showKeys() {
+        if (this._keysEl) { this.hideKeys(); return; }
+        const el = document.createElement('div');
+        el.className = 'modal';
+        el.innerHTML = '<div class="modal-content keys-sheet" role="dialog" aria-label="Keyboard shortcuts"><div class="modal-header"><h2>Keyboard shortcuts</h2><button type="button" class="icon-btn" aria-label="Close">&times;</button></div><dl>'
+            + this.KEYS.map(([keys, what]) => `<dt>${keys.map(k => `<kbd>${esc(k)}</kbd>`).join('')}</dt><dd>${esc(what)}</dd>`).join('') + '</dl></div>';
+        el.addEventListener('click', (e) => { if (e.target === el || e.target.closest('.icon-btn')) this.hideKeys(); });
+        document.body.appendChild(el);
+        this._keysEl = el;
+        el.querySelector('.icon-btn').focus({ preventScroll: true });
+    },
+    hideKeys() { this._keysEl?.remove(); this._keysEl = null; },
+    _stepSpeed(dir) {
         if (!Player.item) return;
-        document.getElementById('fs-player').classList.remove('hidden');
-        document.body.classList.add('fs-open');
-        this._renderFsDetails();
-        this._layoutFsCover();
-        this.paintSleep();
-        this._paintDoze();
-        Player.updateUI();
+        const opts = [...document.getElementById('setting-speed').options].map(o => Number(o.value));
+        const now = Player.audio.playbackRate || 1;
+        let i = opts.findIndex(v => v >= now - 0.001);
+        if (i < 0) i = opts.length - 1;
+        const v = opts[Math.max(0, Math.min(opts.length - 1, i + dir))];
+        if (v === now) return;
+        Player.setSpeed(v);
+        document.getElementById('setting-speed').value = String(v);
+    },
+    _onKey(e) {
+        if (e.key === 'Escape') { this._onEscape(); return; }
+        if (this._wc === 'compact' || e.defaultPrevented || !document.getElementById('main-screen').classList.contains('active')) return;
+        const t = e.target instanceof Element ? e.target : document.body;
+        const tag = t.tagName;
+        const typing = t.isContentEditable || tag === 'TEXTAREA' || tag === 'SELECT' || (tag === 'INPUT' && !/^(range|checkbox|radio|button)$/.test(t.type));
+        if (typing) return;
+        if (e.metaKey || e.ctrlKey || e.altKey) {
+            if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k' && !this._modalOpen()) { e.preventDefault(); this.switchTab('search'); this._focusSearch(); }
+            return;
+        }
+        // A menu has the keys while it is open.
+        if (this._menu) {
+            const btns = [...this._menu.box.querySelectorAll('button:not(:disabled)')];
+            const i = btns.indexOf(document.activeElement);
+            const to = e.key === 'ArrowDown' ? (i + 1) % btns.length : e.key === 'ArrowUp' ? (i - 1 + btns.length) % btns.length : e.key === 'Home' ? 0 : e.key === 'End' ? btns.length - 1 : -1;
+            if (to >= 0 && btns[to]) { e.preventDefault(); btns[to].focus({ preventScroll: true }); }
+            return;
+        }
+        if (this._modalOpen()) return;
+        const pressable = !!t.closest('button, a[href], summary, [role="button"], [role="tab"], input');
+        const row = t.closest('.grid-item, .card[data-id], .list-item, .episode-row, .tracklist-item');
+        const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+        const done = () => { e.preventDefault(); };
+        if (k === 'ContextMenu' || (e.shiftKey && k === 'F10')) {
+            if (!row) return;
+            done();
+            const r = row.getBoundingClientRect();
+            row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + Math.min(r.width / 2, 120), clientY: r.top + r.height / 2 }));
+            if (row._longPressed) row._longPressed = false;
+            return;
+        }
+        if (k === 'Enter') {
+            if (!pressable && t.matches('.grid-item, .card[data-id], .list-item')) { done(); t.click(); }
+            return;
+        }
+        if (k === ' ') {
+            // Space on a focused button presses that button.
+            if (pressable && tag !== 'INPUT') return;
+            if (tag === 'INPUT' && t.type !== 'range') return;
+            done();
+            if (Player.item) Player.toggle();
+            return;
+        }
+        if (k === 'ArrowLeft' || k === 'ArrowRight') {
+            if (!Player.item) return;
+            done();
+            const fwd = k === 'ArrowRight';
+            if (e.shiftKey) { if (fwd) Player.nextChapter(); else Player.prevChapter(); }
+            else Player.skip(fwd ? Player.skipDuration : -Player.skipDuration, 'key');
+            return;
+        }
+        if (tag === 'INPUT' && t.type !== 'range') return;
+        switch (k) {
+            case 'k': if (Player.item) Player.toggle(); break;
+            case '<': case ',': this._stepSpeed(-1); break;
+            case '>': case '.': this._stepSpeed(1); break;
+            case 'c': this.toggleList('chapters'); break;
+            case 'u': this.toggleList('queue'); break;
+            case 's': if (this._tray === 'sleep') this.closeTray(); else this.openTray('sleep'); break;
+            case 'f': this.toggleLarge(); break;
+            case 'p': this.togglePanel(); break;
+            case '/': this._leaveLargeFor(() => { this.switchTab('search'); this._focusSearch(); }); break;
+            case '1': this._leaveLargeFor(() => this.switchTab('home')); break;
+            case '2': this._leaveLargeFor(() => this.openLibrary()); break;
+            case '3': this._leaveLargeFor(() => { this.switchTab('search'); this._focusSearch(); }); break;
+            case '?': this.showKeys(); break;
+            default: return;
+        }
+        done();
+    },
+    _leaveLargeFor(go) { if (this._fsMode() === 'large') this.toggleLarge(false); go(); },
+    _modalOpen() { return !!document.querySelector('.modal:not(.hidden), .abb-lightbox, .watch-view'); },
+    // Escape closes the innermost thing. The first three are what a phone's
+    // (rare) keyboard always got.
+    _onEscape() {
+        if (this._keysEl) { this.hideKeys(); return; }
+        if (this._menu) { this.closeMenu(); return; }
+        if (this._tray) { this.closeTray(); return; }
+        if (!document.getElementById('fs-menu').hidden) { this._toggleFsMenu(false); return; }
+        if (this._wc === 'compact') return;
+        if (document.querySelector('.abb-lightbox, .watch-view')) return;   // they have their own ways out
+        if (!document.getElementById('settings-modal').classList.contains('hidden')) { this.hideSettings(); return; }
+        if (document.querySelector('.modal:not(.hidden)')) return;
+        const fs = document.getElementById('fs-player'), mode = this._fsMode();
+        if (mode && fs.classList.contains('details-open')) { this.showFsDetails(false); return; }
+        if (this._closeCard()) return;
+        if (mode === 'large') {
+            if (!this._fsSide() && this._fsPaneOpen()) this.showFsStage('cover'); else this.toggleLarge(false);
+            return;
+        }
+        if (mode === 'panel' && this._fsPaneOpen()) this.showFsStage('cover');
+    },
+
+    // ── Browser history and page addresses (wide classes) ──
+    // Every page opened and every tab switch is a history entry whose
+    // address names it (#book:…, #library:…), so the browser's Back and
+    // Forward, the mouse's side buttons and the trackpad swipe work, and a
+    // reload stays put. Off in compact: the installed iPhone app has no Back
+    // button, and Safari's edge swipe would go back on top of the app's own.
+    // The large player, a list and a tray are not steps.
+    //
+    // _histLog[i] is what entry i showed (tab, library, the nav stack's own
+    // entries, its scroll); history.state.ph is i. goBack() stays
+    // synchronous (the swipe animation and its other callers need the page
+    // drawn when it returns): it goes back itself and then moves the browser
+    // one entry back, ignoring the popstate that answers. An entry from
+    // before a reload has no record and is opened from its address.
+    _histLog: [],
+    _histIdx: 0,
+    _histSkip: 0,
+    _histMute: false,
+    _histStarted: false,
+    ADDR_KINDS: ['listen', 'search', 'add', 'library', 'book', 'show', 'episode', 'author', 'series', 'collection', 'playlist', 'downloads', 'stats'],
+    _addr(kind, ...parts) { return kind + (parts.length ? ':' + parts.map(p => encodeURIComponent(p ?? '')).join('/') : ''); },
+    _parseAddr(hash) {
+        const m = /^#([a-z]+)(?::(.*))?$/.exec(hash || '');
+        if (!m || !this.ADDR_KINDS.includes(m[1])) return null;
+        try { return { kind: m[1], parts: (m[2] || '').split('/').map(decodeURIComponent) }; } catch { return null; }
+    },
+    _tabAddr() {
+        const tab = this.currentTab;
+        if (tab === 'home') return 'listen';
+        if (tab === 'search' || tab === 'add') return tab;
+        return this._addr('library', this.currentLibraryId || '', tab);
+    },
+    _addrNow() { return this.navStack[this.navStack.length - 1]?.addr || this._tabAddr(); },
+    // A page says what it is before its pushNav (which takes it), or after,
+    // once it knows (a show found under #book:).
+    _setAddr(addr) {
+        const top = this.navStack[this.navStack.length - 1];
+        if (!top) return;
+        top.addr = addr;
+        this._histSync(true);
+    },
+    _histOn() { return this._wc !== 'compact' && document.getElementById('main-screen').classList.contains('active'); },
+    _histSnap() { return { tab: this.currentTab, lib: this.currentLibraryId, stack: this.navStack.slice(), scroll: 0 }; },
+    _histSame(a, tab, lib, stack) {
+        return !!a && a.tab === tab && (a.lib === lib || tab === 'home' || tab === 'search') && a.stack.length === stack.length && a.stack.every((e, i) => e === stack[i]);
+    },
+    _histWrite(push, idx) {
+        const url = location.pathname + location.search + '#' + this._addrNow();
+        try { history[push ? 'pushState' : 'replaceState']({ ph: idx }, '', url); } catch {}
+    },
+    // After a navigation: a new entry when the page or tab changed, else
+    // the current one kept up to date (`top`: never a new entry).
+    _histSync(top) {
+        if (this._histMute || !this._histOn()) return;
+        if (!this._histStarted) {
+            this._histStarted = true;
+            // No entry of ours yet: a new window. Otherwise a reload.
+            this._histFresh = !Number.isInteger(history.state?.ph);
+            this._histIdx = this._histFresh ? 0 : history.state.ph;
+            this._histLog[this._histIdx] = this._histSnap();
+            // A reload on a page's address: _openStartAddr draws it and writes the entry.
+            if (!this._startAddr || this._histFresh) this._histWrite(false, this._histIdx);
+            return;
+        }
+        const cur = this._histLog[this._histIdx];
+        if (top || this._histSame(cur, this.currentTab, this.currentLibraryId, this.navStack)) {
+            const snap = this._histSnap();
+            snap.scroll = cur?.scroll || 0;
+            this._histLog[this._histIdx] = snap;
+            if (location.hash !== '#' + this._addrNow()) this._histWrite(false, this._histIdx);
+            return;
+        }
+        if (cur) cur.scroll = this._scrollNow();
+        this._histIdx++;
+        this._histLog.length = this._histIdx;
+        this._histLog[this._histIdx] = this._histSnap();
+        this._histWrite(true, this._histIdx);
+    },
+    _scrollNow() { return this.currentTab === 'search' && !this.navStack.length ? 0 : document.getElementById('content').scrollTop; },
+    _onPopState(e) {
+        if (this._histSkip > 0) { this._histSkip--; return; }
+        if (!document.getElementById('main-screen').classList.contains('active')) return;
+        const idx = e.state?.ph;
+        const addr = this._parseAddr(location.hash);
+        if (!Number.isInteger(idx)) {
+            // Not an entry of ours: an address typed or pasted into the bar.
+            if (addr && this._wc !== 'compact') this._openAddr(addr);
+            return;
+        }
+        const cur = this._histLog[this._histIdx];
+        if (cur) cur.scroll = this._scrollNow();
+        const snap = this._histLog[idx];
+        this._histIdx = idx;
+        this._histStarted = true;
+        this._histMute = true;
+        try {
+            if (this._fsMode() === 'large') this.toggleLarge(false);
+            this.closeMenu();
+            if (snap) this._histRestore(snap);
+            else if (addr) { this.navStack = []; this._openAddr(addr); }
+            else this.switchTab('home');
+        } finally { this._histMute = false; }
+        if (!snap) this._histLog[idx] = this._histSnap();
+    },
+    _histRestore(snap) {
+        if (snap.lib && snap.lib !== this.currentLibraryId && this.libraries.some(l => l.id === snap.lib) && this._dockTab(snap.tab) === 'library') {
+            this.currentLibraryId = snap.lib;
+            try { localStorage.setItem('pholia_library', snap.lib); } catch {}
+            document.getElementById('library-select').value = snap.lib;
+            this.updateMediaType();
+        }
+        // One level up from here is the app's own Back, with all it knows.
+        if (this.navStack.length && this._histSame(snap, this.currentTab, snap.lib, this.navStack.slice(0, -1))) { this._goBackNow(); return; }
+        const y = snap.scroll || 0;
+        if (!snap.stack.length) {
+            // Set first, so switchTab takes it for the tab on screen and keeps the place given here.
+            const from = this.currentTab;
+            if (snap.tab === 'search' && from !== 'search') this._searchFrom = from === 'add' ? 'home' : from;
+            this.currentTab = snap.tab;
+            this.navStack = [];
+            this._pageChange = y;
+            this.switchTab(snap.tab);
+            return;
+        }
+        this.currentTab = snap.tab;
+        this.navStack = snap.stack.slice();
+        this._searchReopen = null;
+        this._foldInlineSearch();
+        this._pageChange = y;
+        const top = this.navStack[this.navStack.length - 1];
+        this._syncChrome();
+        if (top.render) {
+            this._navRestoring = true;
+            try { top.render(); } finally { this._navRestoring = false; }
+        } else this.switchTab(snap.tab);
+    },
+    _openAddr(a) {
+        const [p0, p1, p2] = a.parts;
+        const page = !['listen', 'search', 'add', 'library'].includes(a.kind);
+        if (page && !p0 && a.kind !== 'downloads' && a.kind !== 'stats') return;
+        switch (a.kind) {
+            case 'listen': this.switchTab('home'); break;
+            case 'search': this.switchTab('search'); break;
+            case 'add': if (this.abbAvailable) this.switchTab('add'); else this.switchTab('home'); break;
+            case 'library': this.openLibraryAt(p0, p1); break;
+            case 'book': case 'show': this.showItem(p0); break;
+            case 'episode': if (p1) this.openEpisodeById(p0, p1); else this.showItem(p0); break;
+            case 'author': this.showAuthorDetail(p0, p1 || 'Author'); break;
+            case 'series': this.showSeriesDetail(p1, p2 || 'Series', p0 || null); break;
+            case 'collection': this.showCollectionDetail(p0); break;
+            case 'playlist': this.showPlaylist(p0); break;
+            case 'downloads': this.showDownloads(); break;
+            case 'stats': this.showStats(); break;
+        }
+    },
+    // The address the window was opened or reloaded on, once signed in and
+    // the first tab is drawn (showMain's callers run switchTab first).
+    _openStartAddr() {
+        const a = this._startAddr;
+        this._startAddr = null;
+        if (!a || !this._histOn()) return;
+        const fresh = this._histFresh !== false;
+        const page = !['listen', 'search', 'add', 'library'].includes(a.kind);
+        if (page && fresh) { this._openAddr(a); return; }   // a new entry on top of the tab's
+        this._histMute = true;
+        try { this._openAddr(a); } finally { this._histMute = false; }
+        this._histStarted = true;
+        this._histLog[this._histIdx] = this._histSnap();
+        this._histWrite(false, this._histIdx);
+    },
+
+    // ── Fullscreen player ──
+    // On a phone this opens the player over the page. Where the player
+    // stands beside the page it brings the panel back; in between it opens
+    // the large player. `auto`: a play tap that lands in the player on a
+    // phone, and changes nothing where the player is already on screen.
+    // _applyLayout draws it.
+    openFullscreen(auto) {
+        if (!Player.item) return;
+        if (this._wc === 'compact') this._fsWanted = true;
+        else if (auto === true) return;
+        else if (this._panelOk) { this.togglePanel(true); return; }
+        else this._fsWanted = true;
+        this._applyLayout();
     },
 
     _renderFsFileInfo() {
@@ -9533,7 +10273,7 @@ const App = {
             el.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6.5" r="2.7"/><circle cx="6" cy="17.5" r="2.7"/><path d="M8.3 8 20 17M8.3 16 20 7"/></svg>'
                 + (!n ? `${all} ${ads}` : n === all ? `${n} ${ads} skipped` : `${n} of ${all} ads skipped`);
         }
-        if (document.body.classList.contains('fs-open') && Player.item) this._renderFsAbout();
+        if (this._fsShown() && Player.item) this._renderFsAbout();
     },
 
     _renderFsDescription() {
@@ -9563,16 +10303,18 @@ const App = {
         else body.textContent = desc;
     },
 
-    closeFullscreen() {
+    // `hide`: the panel's own button. Everything else that closes the
+    // player does it to show a page, which the panel already stands beside.
+    closeFullscreen(opts = {}) {
+        const mode = this._fsMode();
+        if (mode === 'large') { this.toggleLarge(false); return; }
+        if (mode === 'panel') { if (opts.hide) this.togglePanel(false); return; }
         // Leave the player on its cover, or reopening lands on a list.
-        this.showFsStage('cover');
+        this._resetFsStage();
         this.closeTray();
         this._toggleFsMenu(false);
-        // A long transcript is thousands of nodes: not kept for a closed player.
-        this._fsTr = null;
-        document.getElementById('fs-transcript').innerHTML = '';
-        document.getElementById('fs-player').classList.add('hidden');
-        document.body.classList.remove('fs-open');
+        this._fsWanted = false;
+        this._applyLayout();
     },
 
     // The page of what is playing: the episode's (on a tab) or the book's.
@@ -9634,6 +10376,8 @@ const App = {
     // the rows are worth repainting — don't drop it for the player's class.
     showFsStage(name, opts = {}) {
         const fs = document.getElementById('fs-player');
+        // The large player always has a list beside the cover.
+        if (name === 'cover' && !opts.force && this._fsSide()) name = this._sideList();
         const open = name !== 'cover';
         if (open) {
             this.showFsDetails(false);
@@ -9648,6 +10392,7 @@ const App = {
         if (name === 'transcript') this._loadFsTranscript();
         if (name === 'queue') { this._fsQueueKey = null; this._paintFsQueue(); }
         this._labelFsCover();
+        this._paintFsTabs();
     },
     showFsChapters(open) { this.showFsStage(open ? 'chapters' : 'cover'); },
 
@@ -9661,14 +10406,15 @@ const App = {
     },
 
     _labelFsCover() {
-        const label = this._fsPaneOpen() ? 'Back to the cover' : Player.sleepActive() ? '5 more minutes' : 'Show file details';
+        const label = this._fsPaneOpen() && !this._fsSide() ? 'Back to the cover' : Player.sleepActive() ? '5 more minutes' : 'Show file details';
         const el = document.getElementById('fs-cover-wrap');
         if (el.getAttribute('aria-label') !== label) el.setAttribute('aria-label', label);
     },
 
     // On the player's tick (Player.updateUI).
     _paintFsStage() {
-        if (!document.body.classList.contains('fs-open')) return;
+        this._paintBar();
+        if (!this._fsShown()) return;
         // A queue can move to the next episode with the player open.
         if (this._fsDetailsFor !== Player.item) this._renderFsDetails();
         const pane = this._fsPaneOpen();
@@ -9912,6 +10658,8 @@ const App = {
 
         fs.addEventListener('touchstart', (e) => {
             active = false; engaged = false;
+            // The phone's player only: a panel beside the page has nowhere to be dragged to.
+            if (this._fsMode() !== 'full') return;
             if (e.touches.length > 2) return;
             // One finger works anywhere except the scrubber, where a
             // horizontal drag is a seek. It used to be limited to the artwork
