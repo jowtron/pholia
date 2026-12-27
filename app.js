@@ -9524,7 +9524,7 @@ const App = {
     _fsWanted: false,
     _large: false,       // the large player, asked for where the panel stands
     _sidePrev: null,     // the stage as it was before the large player forced a list open
-    _cardOpen: false,    // a list was asked for above the bar (a list left open in a panel that went away is not shown)
+    _cardOpen: false,    // a list is wanted above the bar
     _widthClass() {
         const el = document.getElementById('app');
         const w = el.clientWidth || window.innerWidth, h = el.clientHeight || window.innerHeight;
@@ -9547,6 +9547,9 @@ const App = {
         if (!panelOk && this._panelOk && this._large) { this._fsWanted = true; this._large = false; }
         if (!loaded) this._large = false;
         const paneOpen = fs.classList.contains('pane-open');
+        // A list open in the panel becomes the bar's card when the window
+        // loses the panel (and is the panel's list again when it returns).
+        if (resized && paneOpen && this._fsMode() === 'panel' && wc !== 'compact') this._cardOpen = true;
         let mode = null, player = '';
         if (!loaded) player = wc === 'compact' ? '' : 'none';
         else if (wc === 'compact') mode = this._fsWanted ? 'full' : null;
