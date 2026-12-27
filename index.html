@@ -61,6 +61,18 @@
             document.write('<link rel="manifest" href="' + href.replace(/"/g, '&quot;') + '" crossorigin="use-credentials">');
         })();
     </script>
+    <script>
+        // The width class (App._widthClass keeps it current): compact is the
+        // phone layout, everything else in style.css's "Wide screens" part
+        // hangs off this attribute. Set here so a wide window never paints
+        // the phone's dock first.
+        (function () {
+            var w = window.innerWidth, h = window.innerHeight;
+            var c = w < 600 || h < 500 ? 'compact' : w < 900 ? 'medium' : w < 1280 ? 'expanded' : 'wide';
+            document.documentElement.setAttribute('data-wc', c);
+            if (c !== 'compact') document.documentElement.setAttribute('data-wide', '');
+        })();
+    </script>
     <script id="push-tap-capture">
         // A tapped new-episode notification (sw.js notificationclick) names
         // its episode one of two ways: a message to a window already open,
@@ -322,14 +334,36 @@
                     <div class="pp-time" id="pp-time">0:00 / 0:00</div>
                     <button class="pp-btn pp-sleep-btn" id="pp-sleep" title="Sleep timer" aria-label="Sleep timer"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.2A8 8 0 0 1 9.8 4a8 8 0 1 0 10.2 10.2z"/></svg></button>
                     <div class="pp-controls">
+                        <button class="pp-btn pp-x pp-ch wide-only" id="pp-prev-ch" type="button" aria-label="Previous chapter"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M19 6.3v11.4a.8.8 0 0 1-1.25.660L9 12.66a.8.8 0 0 1 0-1.32l8.75-5.7A.8.8 0 0 1 19 6.3z"/><rect class="f" x="5" y="5.5" width="2.6" height="13" rx="1"/></svg></button>
+                        <button class="pp-btn pp-x skip-btn wide-only" id="pp-rewind" type="button" aria-label="Skip back"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5A7.5 7.5 0 1 1 4.5 13"/><path d="M14.6 2.8 11.4 5.5l3.2 2.7"/><text x="12" y="15.6" text-anchor="middle" id="fs-rewind-text">30</text></svg></button>
                         <button class="pp-btn pp-play" id="pp-play" aria-label="Play or pause"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M8 5.2v13.6a1 1 0 0 0 1.5.860l11-6.8a1 1 0 0 0 0-1.72l-11-6.8A1 1 0 0 0 8 5.2z"/></svg></button>
+                        <button class="pp-btn pp-x skip-btn wide-only" id="pp-forward" type="button" aria-label="Skip forward"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5A7.5 7.5 0 1 0 19.5 13"/><path d="M9.4 2.8l3.2 2.7-3.2 2.7"/><text x="12" y="15.6" text-anchor="middle" id="fs-forward-text">30</text></svg></button>
+                        <button class="pp-btn pp-x pp-ch wide-only" id="pp-next-ch" type="button" aria-label="Next chapter"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M5 6.3v11.4a.8.8 0 0 0 1.25.660L15 12.66a.8.8 0 0 0 0-1.32l-8.75-5.7A.8.8 0 0 0 5 6.3z"/><rect class="f" x="16.4" y="5.5" width="2.6" height="13" rx="1"/></svg></button>
+                    </div>
+                    <div class="pp-tools wide-only">
+                        <button class="pp-btn pp-x" id="pp-speed" type="button" aria-label="Playback speed"><b class="pp-spd" id="pp-spd">1×</b></button>
+                        <button class="pp-btn pp-x" id="pp-sleep2" type="button" aria-label="Sleep timer"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.2A8 8 0 0 1 9.8 4a8 8 0 1 0 10.2 10.2z"/></svg></button>
+                        <button class="pp-btn pp-x" id="pp-chapters" type="button" aria-label="Chapters" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7h11M9 12h11M9 17h11"/><circle class="f" cx="4.5" cy="7" r="1.2"/><circle class="f" cx="4.5" cy="12" r="1.2"/><circle class="f" cx="4.5" cy="17" r="1.2"/></svg></button>
+                        <button class="pp-btn pp-x" id="pp-queue" type="button" aria-label="Up next" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h11M4 12h11M4 17h7"/><path class="f" d="M16 14.2v6l5-3z"/></svg></button>
+                        <button class="pp-btn pp-x" id="pp-panel" type="button" aria-label="Show the player beside the page"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M14.5 5v14"/></svg></button>
+                        <button class="pp-btn pp-x" id="pp-expand" type="button" aria-label="Large player"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.500 9V4.500H9M15 4.500h4.500V9M19.500 15v4.500H15M9 19.500H4.500V15"/></svg></button>
                     </div>
                     <div class="pp-line" aria-hidden="true"><i class="rail-fill" id="pp-line-fill"></i></div>
                 </div>
                 <nav id="tab-bar">
+                    <!-- .wide-only: drawn from the medium width class up, where this
+                         bar is the rail at the left (the sidebar at 1280). -->
+                    <div class="rail-brand wide-only" aria-hidden="true"><img src="icons/icon-192.png" alt="" width="28" height="28"><b>Pholia</b></div>
                     <button class="tab active" data-tab="home"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 15v-3a7.5 7.5 0 0 1 15 0v3"/><rect x="3" y="14" width="4.5" height="6.5" rx="2"/><rect x="16.5" y="14" width="4.5" height="6.5" rx="2"/></svg><span>Listen</span></button>
                     <button class="tab" data-tab="library"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="4" height="16" rx="1"/><rect x="10" y="4" width="4" height="16" rx="1"/><path d="m16.5 6.5 2.9-.8 3 11.6-2.9.8z" transform="translate(-1.5 1)"/></svg><span>Library</span></button>
+                    <div id="rail-libs" class="rail-libs wide-only" role="group" aria-label="Libraries"></div>
                     <button class="tab" data-tab="search"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg><span>Search</span></button>
+                    <div class="rail-foot wide-only">
+                        <button type="button" id="rail-add" class="rail-btn hidden" aria-label="Add from AudioBookBay"><img src="icons/abb.svg" alt="" width="22" height="22"><span>Add audiobook</span></button>
+                        <button type="button" id="rail-downloads" class="rail-btn" aria-label="Downloads"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg><span>Downloads</span></button>
+                        <button type="button" id="rail-keys" class="rail-btn" aria-label="Keyboard shortcuts"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6.5" width="19" height="11" rx="2.5"/><path d="M6.5 10.5h.01M10 10.5h.01M13.5 10.5h.01M17 10.5h.01M8 14h8"/></svg><span>Shortcuts</span></button>
+                        <button type="button" id="rail-settings" class="rail-btn" aria-label="Settings"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/></svg><span>Settings</span></button>
+                    </div>
                 </nav>
                 <!-- Not shown (Settings has both); deploy.yml stamps the first. -->
                 <div class="build-marks" hidden>
@@ -498,8 +532,9 @@
             <div class="fs-glow" aria-hidden="true"></div>
             <div class="fs-col">
             <div class="fs-top">
-                <button class="fs-ib" id="fs-close" type="button" aria-label="Close player"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg></button>
+                <button class="fs-ib" id="fs-close" type="button" aria-label="Close player"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg><svg class="ic wide-only fs-close-panel" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M14.5 5v14"/></svg></button>
                 <span class="fs-ctx" id="fs-ctx"></span>
+                <button class="fs-ib wide-only" id="fs-expand" type="button" aria-label="Large player"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.500 9V4.500H9M15 4.500h4.500V9M19.500 15v4.500H15M9 19.500H4.500V15"/></svg></button>
                 <button class="fs-ib" id="fs-more" type="button" aria-label="More" aria-haspopup="true" aria-expanded="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle class="f" cx="5.5" cy="12" r="1.7"/><circle class="f" cx="12" cy="12" r="1.7"/><circle class="f" cx="18.5" cy="12" r="1.7"/></svg></button>
                 <div class="fs-menu" id="fs-menu" hidden></div>
             </div>
@@ -530,6 +565,7 @@
                 </div>
                 <div class="fs-head" id="fs-head"><b id="fs-head-title"></b><span id="fs-head-sub"></span><button type="button" class="fs-now" id="fs-now">Now</button></div>
                 <div class="fs-panel" id="fs-panel" aria-hidden="true">
+                    <div class="fs-tabs subtabs wide-only" id="fs-tabs" role="tablist"><button type="button" data-pane="chapters">Chapters</button><button type="button" data-pane="transcript">Transcript</button><button type="button" data-pane="queue">Up next</button></div>
                     <div class="fs-pane" id="fs-chapters-panel" data-pane="chapters"><div id="fs-chapter-list" class="fs-chapter-list hidden"></div></div>
                     <div class="fs-pane" data-pane="transcript"><div id="fs-transcript" class="fs-transcript"></div></div>
                     <div class="fs-pane" data-pane="queue"><div id="fs-queue" class="fs-queue"></div></div>

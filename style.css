@@ -1687,3 +1687,287 @@ body.fs-open .ad-skip-pill, body.fs-open .noads-sheet { bottom: 350px; }
    the "more" menu). */
 .fs-title.is-link { cursor: pointer; }
 
+
+/* ══ Wide screens (2026-12-27) ══
+   Everything from here down applies only from the medium width class up:
+   `data-wc` on <html> is compact (under 600 wide or under 500 high: the
+   phone layout above, untouched), medium, expanded or wide, worked out from
+   the room the app has (index.html's first script, then App._applyLayout);
+   `data-wide` is "not compact". Nothing below may match in compact, and the
+   rules above are not edited for this layout: a phone on its side (932×430)
+   must keep getting exactly what it got.
+
+   The frame is three regions with no new wrappers: #tab-bar becomes the rail
+   (the sidebar at 1280), #main-screen is padded to stand between it and the
+   player, and the player is either #fs-player standing as a panel at the
+   right (data-fs="panel") or #player-bar along the bottom (data-player=
+   "bar"). #app stays the fixed, opaque frame and main#content the one
+   isolated scroller, as the iOS notes in CLAUDE.md require. */
+html:not([data-wide]) .wide-only { display: none !important; }
+
+html[data-wide] {
+    --gutter: 24px; --rail-w: 72px; --panel-w: 0px; --bar-h: 0px;
+    /* The phone's dock is gone: what stood clear of it stands clear of the bar. */
+    --tab-height: 0px; --player-height: var(--bar-h);
+    --pane-mid: calc(var(--rail-w) + (100vw - var(--rail-w) - var(--panel-w)) / 2);
+    --fs-mid: 50vw;
+}
+html[data-wc="wide"] { --gutter: 28px; --rail-w: 232px; }
+html[data-wide][data-player="bar"] { --bar-h: 72px; }
+html[data-panel-ok][data-player="bar"] { --bar-h: 84px; }
+html[data-player="panel"] { --panel-w: 340px; }
+html[data-wc="wide"][data-player="panel"] { --panel-w: 380px; }
+@media (min-width: 1680px) { html[data-wc="wide"][data-player="panel"] { --panel-w: 420px; } }
+html[data-fs="panel"] { --fs-mid: calc(100vw - var(--panel-w) / 2); }
+
+html[data-wide] #main-screen { padding: 0 var(--panel-w) var(--bar-h) var(--rail-w); }
+html[data-wide] #dock { display: contents; }
+html[data-wide] .dock-fade { display: none; }
+html[data-wide] main { padding-bottom: 32px; }
+html[data-wide] #main-screen.player-active main { padding-bottom: 32px; }
+html[data-wide] #search-results, html[data-wide] #main-screen.player-active #search-results { padding-bottom: 32px; }
+html[data-wide] .update-banner, html[data-wide] #doze-bar, html[data-wide] .ad-skip-pill, html[data-wide] .noads-sheet { left: var(--pane-mid); }
+
+/* ── The rail (medium, expanded) and the sidebar (wide) ── */
+html[data-wide] #tab-bar {
+    position: fixed; z-index: 20; left: 0; top: 0; bottom: 0; width: var(--rail-w); height: auto;
+    display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 14px 0 12px;
+    background: color-mix(in srgb, var(--card-bg) 45%, var(--bg)); border-right: 1px solid var(--border);
+    overflow-y: auto; scrollbar-width: none;
+}
+html[data-wide] #tab-bar::-webkit-scrollbar { display: none; }
+.rail-brand { display: flex; align-items: center; justify-content: center; gap: 10px; height: 44px; margin-bottom: 14px; flex-shrink: 0; }
+.rail-brand img { border-radius: 7px; }
+.rail-brand b { display: none; font-size: 18px; font-weight: 800; letter-spacing: -0.02em; }
+html[data-wide] .tab { flex: none; height: 58px; gap: 4px; border-radius: 14px; margin: 0 6px; }
+html[data-wide] .tab .ic { width: 26px; height: 26px; }
+.rail-libs { display: none; }
+.rail-foot { display: flex; flex-direction: column; gap: 2px; margin-top: auto; padding-top: 12px; }
+.rail-btn { display: flex; align-items: center; justify-content: center; gap: 12px; height: 46px; margin: 0 6px; border-radius: 14px; color: var(--text-muted); font-size: 15px; font-weight: 600; }
+.rail-btn span { display: none; }
+.rail-btn img { width: 24px; height: 24px; display: block; }
+.rail-btn.active { color: var(--accent); background: var(--card-bg); }
+@media (hover: hover) { .rail-btn:hover { color: var(--text); background: var(--card-bg); } html[data-wide] .tab:not(.active):hover { background: var(--card-bg); } }
+
+html[data-wc="wide"] #tab-bar { padding: 18px 12px 14px; gap: 2px; }
+html[data-wc="wide"] .rail-brand { justify-content: flex-start; padding: 0 10px; margin-bottom: 12px; }
+html[data-wc="wide"] .rail-brand b { display: block; }
+html[data-wc="wide"] .tab { flex-direction: row; justify-content: flex-start; gap: 12px; height: 44px; margin: 0; padding: 0 12px; font-size: 15.5px; border-radius: 12px; }
+html[data-wc="wide"] .tab .ic { width: 22px; height: 22px; }
+html[data-wc="wide"] .tab.active { background: var(--card-bg); }
+html[data-wc="wide"] .rail-libs { display: flex; flex-direction: column; gap: 1px; margin: 2px 0 4px; }
+.rail-libs button { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px 0 46px; border-radius: 10px; font-size: 14.5px; font-weight: 600; color: var(--text-muted); text-align: left; }
+.rail-libs button span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rail-libs button small { font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-faint); }
+.rail-libs button.on { color: var(--accent); }
+@media (hover: hover) { .rail-libs button:hover { color: var(--text); background: var(--card-bg); } .rail-libs button.on:hover { color: var(--accent); } }
+html[data-wc="wide"] .rail-btn { justify-content: flex-start; height: 44px; margin: 0; padding: 0 12px; border-radius: 12px; }
+html[data-wc="wide"] .rail-btn span { display: block; }
+html[data-wc="wide"] .rail-btn .ic, html[data-wc="wide"] .rail-btn img { width: 22px; height: 22px; }
+
+/* ── The page bar ──
+   The header is the bar at the top of the page's pane. Downloads, Settings
+   and Add are at the rail's foot; in the sidebar the libraries are listed,
+   so the library's name is only a title there. */
+html[data-wide] #header { padding: 22px 12px 6px var(--gutter); }
+html[data-wide] #main-screen[data-root="page"] #header, html[data-wide] #main-screen[data-root="add"] #header { padding: 8px 12px 6px calc(var(--gutter) - 12px); }
+html[data-wide] #downloads-btn, html[data-wide] #settings-btn, html[data-wide] #abb-btn { display: none; }
+html[data-wc="wide"] #library-selector { display: none; }
+html[data-wide] #search-overlay { padding-top: 14px; }
+html[data-wide] #search-overlay .search-bar { max-width: 760px; }
+html[data-wide] #search-cancel { display: none; }
+html[data-wide] #search-overlay .search-bar { padding-right: var(--gutter); }
+
+/* ── Pages lay themselves out from the width of their pane ──
+   A container query, so one page works in a 380 px pane and a 1,200 px
+   one, whatever the window. The numbers are the spec's pane widths (760
+   for Listen's two columns, 780 for a book's, 1040, 520, 400) less the two
+   gutters, because the query measures inside main's padding. Only here: the container exists only in the
+   wide classes. (main is the scroller itself, so the episode page's sticky
+   tabs still stick to it.) */
+html[data-wide] main#content, html[data-wide] #search-results { container: page / inline-size; }
+html[data-wide] .grid { grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 22px 18px; }
+html[data-wide] .h-scroll .card { width: 150px; }
+html[data-wide] .pick { max-width: 640px; }
+html[data-wide] .listen { max-width: 1180px; }
+html[data-wide] .episode-page { max-width: 760px; }
+html[data-wide] #content > .rows, html[data-wide] #content .detail-view > .tracklist, html[data-wide] #content [data-latest], html[data-wide] #search-results > * { max-width: 860px; }
+@container page (max-width: 471px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 14px; } }
+@container page (max-width: 351px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container page (min-width: 704px) {
+    /* Listen: what you are in the middle of on the left, what is new on the
+       right, the shelves across both. The last row takes up the slack, so
+       a long right column does not pull the left one apart. */
+    .listen:not(:has(> [data-sec="today"]:empty)) { display: grid; grid-template-columns: minmax(0, 0.92fr) minmax(0, 1fr); grid-template-rows: auto auto auto auto 1fr; column-gap: 44px; }
+    .listen > section { grid-column: 1 / -1; min-width: 0; }
+    .listen > [data-sec="note"] { grid-row: 1; }
+    .listen > [data-sec="pick"] { grid-column: 1; grid-row: 2; }
+    .listen > [data-sec="phone"] { grid-column: 1; grid-row: 3; }
+    .listen > [data-sec="go"] { grid-column: 1; grid-row: 4; }
+    .listen:not(:has(> [data-sec="today"]:empty)) > [data-sec="today"] { grid-column: 2; grid-row: 2 / span 4; }
+    .listen > [data-sec="added"] { grid-row: 6; }
+    .listen > [data-sec="more"] { grid-row: 7; }
+    .listen > [data-sec="wait"] { grid-row: 8; }
+    .listen:not(:has(> [data-sec="today"]:empty)) .pick { max-width: none; }
+    .listen > [data-sec="today"] > .sec:first-child { margin-top: 8px; }
+    .listen:has(> [data-sec="today"]:empty) > section:not([data-sec="added"]):not([data-sec="more"]) { max-width: 720px; }
+    .list-view { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 4px 16px; }
+}
+@container page (min-width: 724px) {
+    /* A book or a show: cover, title and actions in a column of their own,
+       the description and the list beside it. Floats, because the two
+       columns must not share rows (a long list would pull the left apart). */
+    .book-page, .show-page { display: flow-root; max-width: 1180px; margin: 0; --side: 290px; }
+    .book-page > .hero, .show-page > .hero, .show-page > .play-btn-large, .show-page > .acts, .show-page > .pod-status, .show-page > .pod-archive-progress, .show-page > .podcast-actions { float: left; clear: left; width: var(--side); }
+    .book-page > :not(.hero), .show-page > .desc, .show-page > .episodes-head, .show-page > .tracklist, .show-page > .empty-state { margin-left: calc(var(--side) + 44px); }
+    .book-page .hero > .detail-cover, .show-page .hero-row > .detail-cover { width: 100%; max-width: 100%; max-height: 440px; object-fit: contain; object-position: left bottom; margin: 0 0 18px; }
+    .show-page .hero-row { display: block; margin-bottom: 14px; }
+    .show-page > .pod-status:empty { display: none; }
+    .book-page > .desc, .show-page > .desc, .book-page > .facts { margin-top: 0; margin-bottom: 8px; }
+    .book-page > .desc.clamp p, .show-page > .desc.clamp p { -webkit-line-clamp: 5; }
+    .book-page > .sec, .show-page > .episodes-head { margin-top: 14px; }
+    .book-page > .tracklist, .show-page > .tracklist { max-width: none; }
+}
+@container page (min-width: 984px) { .book-page, .show-page { --side: 340px; } }
+/* The cover column stays while a long chapter list scrolls, when it fits. */
+@media (min-height: 860px) { @container page (min-width: 724px) { .book-page > .hero { position: sticky; top: 0; } } }
+
+/* ── The player bar (nothing covers the page: it has a row of its own) ── */
+html[data-wide] #player-bar {
+    position: fixed; z-index: 20; left: var(--rail-w); right: 0; bottom: 0; height: var(--bar-h);
+    padding: 0 14px 0 16px; gap: 6px; background: var(--card-bg); border-top: 1px solid var(--border-strong);
+}
+html[data-wide]:not([data-player="bar"]) #player-bar { display: none; }
+html[data-wide] #pp-sleep { display: none; }
+html[data-wide] #player-bar .pp-cover { max-width: 52px; max-height: 52px; border-radius: 6px; margin-right: 6px; }
+html[data-wide] #player-bar .pp-info { cursor: pointer; }
+.pp-tools { display: flex; align-items: center; flex-shrink: 0; }
+.pp-x .ic { width: 23px; height: 23px; }
+.pp-x.skip-btn .ic { width: 30px; height: 30px; stroke-width: 1.5; }
+.pp-x[aria-pressed="true"], #player-bar.sleep-on #pp-sleep2 { color: var(--accent); }
+.pp-spd { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#player-bar.no-chapters .pp-ch, #player-bar.no-chapters #pp-chapters { opacity: 0.35; pointer-events: none; }
+html[data-wide] .pp-play { width: 46px; height: 46px; margin: 0 4px; }
+/* Medium: one row. No room for the rail, so the thin line, along the top. */
+html[data-wide]:not([data-panel-ok]) .pp-scrubber, html[data-wide]:not([data-panel-ok]) .pp-time,
+html[data-wide]:not([data-panel-ok]) .pp-ch, html[data-wide]:not([data-panel-ok]) #pp-speed, html[data-wide]:not([data-panel-ok]) #pp-panel { display: none; }
+html[data-wide]:not([data-panel-ok]) .pp-line { display: block; left: 0; right: 0; top: -1px; bottom: auto; }
+html[data-panel-ok] #pp-expand { display: none; }
+/* Expanded and wide with the panel put away: transport over the rail. */
+html[data-panel-ok] #player-bar { display: grid; grid-template-columns: auto minmax(120px, 1fr) auto minmax(200px, 460px) auto minmax(0, 1fr); grid-template-rows: 46px 26px; align-content: center; column-gap: 10px; row-gap: 0; }
+html[data-panel-ok] #player-bar .pp-cover { grid-column: 1; grid-row: 1 / 3; }
+html[data-panel-ok] #player-bar .pp-info { grid-column: 2; grid-row: 1 / 3; }
+html[data-panel-ok] #player-bar .pp-controls { grid-column: 3 / 6; grid-row: 1; justify-self: center; gap: 6px; }
+html[data-panel-ok] #player-bar .pp-scrubber { grid-column: 4; grid-row: 2; height: 26px; margin: 0; flex: none; }
+html[data-panel-ok] #player-bar .pp-scrubber .rail { height: 6px; }
+html[data-panel-ok] #player-bar .pp-scrubber .rail-input { top: -9px; }
+html[data-panel-ok] #player-bar .pp-time { grid-column: 5; grid-row: 2; min-width: 0; text-align: left; font-size: 12.5px; }
+html[data-panel-ok] #player-bar .pp-tools { grid-column: 6; grid-row: 1 / 3; justify-self: end; }
+html[data-panel-ok] #player-bar::before { content: ''; grid-column: 3; grid-row: 2; }
+html[data-panel-ok] .pp-line { display: none; }
+
+/* ── The player as a panel ──
+   The phone's player column, standing at the right for as long as something
+   is loaded. Same markup, same stage, same trays; only where it stands. */
+html[data-fs="panel"] .fs-player {
+    position: fixed; inset: 0 0 0 auto; width: var(--panel-w); z-index: 30; animation: none;
+    background: color-mix(in srgb, var(--card-bg) 55%, var(--bg)); border-left: 1px solid var(--border);
+}
+html[data-fs="panel"] .fs-col { max-width: none; }
+html[data-fs="panel"] .fs-glow, html[data-fs="card"] .fs-glow { width: 760px; margin-left: -380px; }
+html[data-fs="panel"] #fs-close > .ic:first-child { display: none; }
+html[data-fs="large"] #fs-close > .fs-close-panel, html[data-fs="large"] #fs-expand { display: none; }
+html[data-fs="panel"] #doze-bar { display: none; }
+/* One frame with no transitions when the player moves between panel, bar,
+   large and the phone's (App._applyLayout): a resize is not an animation. */
+.fs-player.relayout, .fs-player.relayout * { transition: none !important; animation: none !important; }
+/* A short window: a smaller transport, so the cover keeps some room. */
+@media (max-height: 759px) {
+    html[data-fs="panel"] .fs-controls { height: 68px; margin-top: 8px; margin-bottom: 4px; }
+    html[data-fs="panel"] .fs-btn.fs-btn-play { width: 68px; height: 68px; }
+    html[data-fs="panel"] .fs-btn-play .ic { width: 30px; height: 30px; }
+    html[data-fs="panel"] .fs-ext button { height: 52px; }
+    html[data-fs="panel"] .fs-bottom { padding-bottom: 8px; }
+}
+/* The trays stand over the player's bottom row, wherever the player is. */
+html[data-fs="panel"] #tray-scrim { background: none; }
+html[data-fs="panel"] .tray { left: auto; right: 8px; margin-left: 0; width: calc(var(--panel-w) - 16px); bottom: 8px; }
+html[data-fs="panel"] .tray .tray-more { display: none; }
+html[data-fs="panel"] .ad-skip-pill, html[data-fs="panel"] .noads-sheet, html[data-fs="large"] .ad-skip-pill, html[data-fs="large"] .noads-sheet { left: var(--fs-mid); bottom: 330px; }
+html[data-fs="panel"] .ad-skip-pill, html[data-fs="panel"] .noads-sheet { max-width: calc(var(--panel-w) - 24px); }
+html[data-fs="panel"] .noads-sheet { width: calc(var(--panel-w) - 24px); }
+html[data-fs="large"] .tray { left: var(--fs-mid); }
+
+/* ── A list as a card above the bar (Chapters, Up next with no panel) ── */
+html[data-fs="card"] .fs-player {
+    position: fixed; inset: auto 12px calc(var(--bar-h) + 10px) auto; z-index: 30; animation: none;
+    width: min(400px, calc(100vw - var(--rail-w) - 24px)); height: min(580px, calc(100dvh - var(--bar-h) - 24px));
+    background: var(--card-bg); border: 1px solid var(--border-strong); border-radius: 22px; box-shadow: 0 -10px 40px var(--shadow);
+}
+html[data-fs="card"] .fs-col { max-width: none; }
+html[data-fs="card"] .fs-top, html[data-fs="card"] .fs-bottom, html[data-fs="card"] .fs-cover-area, html[data-fs="card"] .fs-info, html[data-fs="card"] .fs-head, html[data-fs="card"] .fs-glow { display: none; }
+html[data-fs="card"] .fs-panel, html[data-side] .fs-panel { top: 0; opacity: 1; transform: none; visibility: visible; display: flex; flex-direction: column; transition: none; }
+html[data-fs="card"] .fs-tabs, html[data-side] .fs-tabs { display: flex; padding-left: 20px; background: none; }
+html:not([data-fs="card"]):not([data-side]) .fs-tabs { display: none; }
+.fs-tabs button[hidden] { display: none; }
+html[data-fs="card"] .fs-pane, html[data-side] .fs-pane { position: relative; inset: auto; flex: 1; min-height: 0; }
+
+/* ── The large player (F): the player on the left, the lists beside it ── */
+html[data-side] { --lg-gap: clamp(28px, 5vw, 96px); --lg-left: clamp(24px, calc((100vw - 480px - 620px - var(--lg-gap)) / 2), 30vw); --fs-mid: calc(var(--lg-left) + 240px); }
+html[data-side] .fs-player { justify-content: flex-start; padding-left: var(--lg-left); }
+html[data-side] .fs-glow { left: calc(var(--lg-left) + 240px); }
+html[data-side] .fs-stage { overflow: visible; --p: 0 !important; }
+html[data-side] .fs-player.pane-open .fs-glow { opacity: 1; }
+html[data-side] .fs-player.pane-open .fs-info { visibility: visible; pointer-events: auto; }
+html[data-side] .fs-head { display: none; }
+html[data-side] .fs-player.pane-open .fs-cover-wrap::after { content: none; }
+html[data-side] .fs-player.sleep-on.pane-open .fs-nite { opacity: 1; }
+html[data-side] .fs-player.pane-open .fs-doze { display: flex; }
+html[data-side] .fs-panel {
+    left: calc(100% + var(--lg-gap)); right: auto; top: -30px; bottom: auto; height: calc(100dvh - 36px);
+    width: min(720px, calc(100vw - var(--lg-left) - 480px - var(--lg-gap) - 20px));
+    background: var(--card-bg); border: 1px solid var(--border); border-radius: 24px; overflow: hidden;
+}
+html[data-side] #fs-view-chapters, html[data-side] #fs-view-transcript, html[data-side] #fs-view-queue { display: none; }
+
+/* ── Pointer manners ── */
+html[data-wide] :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+html[data-wide] .rail-input:focus-visible { outline-offset: -8px; }
+html[data-wide] input[type="text"]:focus-visible, html[data-wide] input[type="password"]:focus-visible, html[data-wide] select:focus-visible { outline: none; }
+html[data-wide] .grid-item:focus-visible, html[data-wide] .h-scroll .card:focus-visible, html[data-wide] .list-item:focus-visible { outline-offset: 4px; border-radius: 8px; }
+html[data-wide] .tracklist-play:focus-visible, html[data-wide] .fs-q-row:focus-visible { outline-offset: -2px; }
+html[data-wide] .ep-notes, html[data-wide] .tr-cue, html[data-wide] .fs-description, html[data-wide] .episode-title, html[data-wide] .tracklist-title, html[data-wide] .item-title, html[data-wide] .card-title, html[data-wide] .pick-text h2, html[data-wide] .fs-title, html[data-wide] .author-bio, html[data-wide] .facts { -webkit-user-select: text; user-select: text; }
+@media (hover: hover) {
+    /* A cover lifts and offers Play in its corner; the rest of it opens the page. */
+    html[data-wide] .cover-box { transition: transform 0.16s; }
+    html[data-wide] .grid-item:hover .cover-box, html[data-wide] .h-scroll .card:hover .cover-box { transform: translateY(-3px); }
+    html[data-wide] .cover-box .play-overlay {
+        display: flex; left: auto; right: 8px; top: auto; bottom: 8px; transform: none; width: 44px; height: 44px; aspect-ratio: auto;
+        border-radius: 50%; background: var(--accent-fill); color: var(--on-accent); font-size: 17px; padding-left: 3px;
+        box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45); opacity: 0; transition: opacity 0.14s;
+    }
+    html[data-wide] .h-scroll .cover-box .play-overlay { right: calc(50% - min(50%, calc(50% * var(--ar) / var(--slot))) + 8px); }
+    html[data-wide] .grid-item:hover .play-overlay, html[data-wide] .h-scroll .card:hover .play-overlay, html[data-wide] .play-overlay:focus-visible { opacity: 1; }
+    html[data-wide] .card.is-author .play-overlay, html[data-wide] [data-type="series"] .play-overlay, html[data-wide] [data-type="authors"] .play-overlay { display: none; }
+    /* A row tints, and its Save button shows only then. */
+    html[data-wide] .episode-row:hover, html[data-wide] .list-item:hover { background: var(--card-bg); }
+    html[data-wide] .episode-row { border-radius: 12px; }
+    html[data-wide] .episode-row .episode-dlbtn { opacity: 0; transition: opacity 0.12s; }
+    html[data-wide] .episode-row:hover .episode-dlbtn, html[data-wide] .episode-row:focus-within .episode-dlbtn, html[data-wide] .episode-row .episode-dlbtn.is-on, html[data-wide] .episode-row .episode-dlbtn.busy { opacity: 1; }
+    /* The rail's knob grows under the pointer. */
+    html[data-wide] .rail-input::-webkit-slider-thumb { transition: transform 0.12s; transform: scale(0.72); }
+    html[data-wide] .rail-wrap:hover .rail-input::-webkit-slider-thumb, html[data-wide] .rail-input:active::-webkit-slider-thumb { transform: scale(1); }
+    html[data-wide] .rail-input::-moz-range-thumb { transition: transform 0.12s; transform: scale(0.72); }
+    html[data-wide] .rail-wrap:hover .rail-input::-moz-range-thumb { transform: scale(1); }
+}
+/* The time under the pointer, over a rail (App._wireRailTip). */
+.rail-tip { position: fixed; z-index: 10030; transform: translate(-50%, -100%); padding: 3px 8px; border-radius: 8px; background: var(--surface-3); color: var(--text); font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; box-shadow: 0 4px 12px var(--shadow); }
+.rail-tip[hidden] { display: none; }
+
+/* ── Sheets inside the frame ── */
+html[data-wide] .settings-content { max-width: 480px; max-height: 86vh; }
+.keys-sheet { max-width: 520px; width: 92%; max-height: 86vh; overflow-y: auto; padding: 0; }
+.keys-sheet dl { display: grid; grid-template-columns: max-content 1fr; gap: 9px 18px; padding: 16px 18px 20px; font-size: 14.5px; }
+.keys-sheet dt { display: flex; gap: 5px; align-items: center; white-space: nowrap; color: var(--text-muted); }
+.keys-sheet dd { color: var(--text); }
+.keys-sheet kbd { display: inline-block; min-width: 24px; padding: 2px 7px; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--border); font: inherit; font-size: 13px; font-weight: 600; text-align: center; color: var(--text); }
