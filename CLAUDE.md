@@ -16,6 +16,7 @@ Static HTML/CSS/JS web app — an Audiobookshelf client with full offline playba
 - `app.js` — Tab navigation, views, the `Offline` cache module, settings, SW update flow
 - `sw.js` — Service worker: app-shell cache + chunked offline audio cache with Range support
 - `manifest.json` — PWA manifest
+- `.well-known/webauthn` — lets Luciola (luciola.jderrick.app, the music app) use Pholia's passkeys (Related Origin Requests, 2026-12-28). **Remove or rename it and nobody can sign in to Luciola with a passkey.** Luciola's Worker reads the users and credentials in `pholia-accounts` too, and keeps its own `luciola_challenges` and `luciola_servers` tables there
 - `_headers` — Cloudflare Pages cache control (per-file, NOT wildcard — see "Headers" below)
 - `.github/workflows/deploy.yml` — CI deploy to Cloudflare Pages
 
