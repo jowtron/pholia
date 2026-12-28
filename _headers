@@ -29,3 +29,8 @@
 
 /
   Cache-Control: public, max-age=60, s-maxage=30
+
+# Sites that may use Pholia's passkeys (WebAuthn Related Origin Requests). Browsers insist on this type.
+/.well-known/webauthn
+  Content-Type: application/json
+  Cache-Control: public, max-age=300
