@@ -1609,6 +1609,7 @@ const App = {
     _debrid: 'Real-Debrid',
     shimCanSubscribe: false, // may follow podcasts: canSubscribe, else canGrab
     shimPreview: false, // shim stores a show without following it (canPreview): directory results open
+    shimLibrivox: false, // shim searches LibriVox (canLibrivox): free audiobooks open from Search
     shimListenAnalyse: false, // shim analyses an episode at once for listening (canListenAnalyse): "Play without ads"
     abbLibraryId: null,
     _abbRoot: null,
@@ -1631,6 +1632,7 @@ const App = {
             this.shimCanSubscribe = this.shimFollows ? s.canSubscribe : this.shimCanAdd;
             this.shimPreview = !!s && s.canPreview === true;
             this.shimListenAnalyse = !!s && s.canListenAnalyse === true;
+            this.shimLibrivox = !!s && s.canLibrivox === true;
             // The torrent service grabs go through (TorBox or Real-Debrid,
             // ABS_shim 2026-11-26), named in every grab message.
             this._debrid = s?.debridName || 'Real-Debrid';
@@ -1643,7 +1645,7 @@ const App = {
                 const mine = folders.find(f => f.libraryId === this.currentLibraryId) || folders[0];
                 if (mine) { ok = true; this.abbFolderId = mine.id; this.abbLibraryId = mine.libraryId; }
             }
-        } catch { this.isShim = false; this.shimFollows = false; this.shimCanSubscribe = false; this.shimPreview = false; this.shimListenAnalyse = false; /* not a shim, or no access */ }
+        } catch { this.isShim = false; this.shimFollows = false; this.shimCanSubscribe = false; this.shimPreview = false; this.shimListenAnalyse = false; this.shimLibrivox = false; /* not a shim, or no access */ }
         if (this.isShim) this._pushStart();
         this.abbAvailable = ok;
         this._syncChrome();
@@ -2082,7 +2084,10 @@ const App = {
         el.addEventListener('contextmenu', (e) => { e.preventDefault(); clear(); el._longPressed = true; fn(); });
     },
 
+    // A LibriVox book (Rhapsode's ids for them begin so) has no file of ours.
+    _isLvxId(id) { return String(id).startsWith('lv-'); },
     confirmDeleteItem(itemId, title, item) {
+        const lvx = this._isLvxId(itemId);
         const overlay = document.createElement('div');
         overlay.className = 'modal confirm-modal';
         overlay.innerHTML =
@@ -2091,6 +2096,11 @@ const App = {
               '<div class="modal-body"><p class="confirm-title"></p><p class="text-muted confirm-detail">Loading…</p><p class="text-muted confirm-text">Removes the book from the library <b>and permanently deletes its audio file(s) from pCloud</b>. Listening progress is lost. This cannot be undone.</p></div>' +
               '<div class="modal-actions"><button class="text-btn" data-cancel>Cancel</button><button class="danger-btn" data-ok>Delete</button></div>' +
             '</div>';
+        if (lvx) {
+            overlay.querySelector('h3').textContent = 'Remove this book?';
+            overlay.querySelector('.confirm-text').textContent = 'It plays from LibriVox, so no file is deleted, and Search finds it again. Everyone’s place in it is lost.';
+            overlay.querySelector('[data-ok]').textContent = 'Remove';
+        }
         overlay.querySelector('.confirm-title').textContent = title;
         // Format / length / file count so "which Secret is this?" is obvious
         // when the same book exists as mp3 and m4b. Cards don't carry it,
@@ -2105,9 +2115,9 @@ const App = {
         overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
         overlay.querySelector('[data-ok]').addEventListener('click', async () => {
             const ok = overlay.querySelector('[data-ok]');
-            ok.disabled = true; ok.textContent = 'Deleting…';
+            ok.disabled = true; ok.textContent = lvx ? 'Removing…' : 'Deleting…';
             try {
-                const r = await this._shimCall(`/api/admin/items/${encodeURIComponent(itemId)}?deleteFiles=1`, { method: 'DELETE' });
+                const r = await this._shimCall(`/api/admin/items/${encodeURIComponent(itemId)}${lvx ? '' : '?deleteFiles=1'}`, { method: 'DELETE' });
                 try { await Offline.deleteBook({ id: itemId, media: { tracks: [] } }); } catch { /* no offline copy */ }
                 close();
                 this._invalidateTabCache();
@@ -2115,8 +2125,8 @@ const App = {
                 this.switchTab(this.currentTab);
                 if (r && r.reason) alert(r.reason);
             } catch (e) {
-                ok.disabled = false; ok.textContent = 'Delete';
-                overlay.querySelector('.confirm-text').textContent = 'Delete failed: ' + (e.message || e);
+                ok.disabled = false; ok.textContent = lvx ? 'Remove' : 'Delete';
+                overlay.querySelector('.confirm-text').textContent = (lvx ? 'Remove' : 'Delete') + ' failed: ' + (e.message || e);
             }
         });
         document.body.appendChild(overlay);
@@ -4980,14 +4990,14 @@ const App = {
         const resultsEl = target || document.getElementById('search-results');
         query = (query || '').trim();
         const libs = this._searchLibs(target);
-        const dir = this._dirLibIn(libs);
+        const dir = this._dirLibIn(libs), lvx = this._lvxIn(libs);
         if (!target) this._searchY = 0;
         // Each search on an element gets a number; an answer for an older
         // one (slow network, or still typing) draws nothing.
         const token = resultsEl._searchToken = (resultsEl._searchToken || 0) + 1;
         if (!query || query.length < 2) {
             if (dir && !target && !query) this._renderServerBrowse(resultsEl, dir);
-            else resultsEl.innerHTML = target ? '' : '<div class="pod-find-status text-muted">Books, shows, episodes, authors and series.</div>';
+            else resultsEl.innerHTML = target ? '' : '<div class="pod-find-status text-muted">Books, shows, episodes, authors and series.' + (this._lvxIn(libs) ? ' Free audiobooks on LibriVox too.' : '') + '</div>';
             return;
         }
         // A pasted feed URL is a show to open, not words to find: the
@@ -5005,11 +5015,11 @@ const App = {
             const data = {};
             for (const l of libs) for (const [k, v] of Object.entries(answers.get(l.id) || {})) if (Array.isArray(v)) data[k] = (data[k] || []).concat(v);
             const waiting = libs.length - answers.size - failed.length;
-            if (!answers.size && !isUrl && errored && !waiting && !dir) {
+            if (!answers.size && !isUrl && errored && !waiting && !dir && !lvx) {
                 resultsEl.innerHTML = `<div class="empty-state stacked"><b>Couldn't search</b><span>${esc(errored.isNetwork ? "The server can't be reached." : errored.message)}</span></div>`;
                 return;
             }
-            this._drawSearch(query, target, resultsEl, token, data, { ...opts, dir, waiting: waiting > 0, failed });
+            this._drawSearch(query, target, resultsEl, token, data, { ...opts, dir, lvx: lvx && !isUrl, waiting: waiting > 0, failed });
         };
         if (isUrl) { libs.forEach(l => answers.set(l.id, {})); draw(); return; }
         await Promise.all(libs.map(async (l) => {
@@ -5079,12 +5089,19 @@ const App = {
         // What the directory found stays put while another library's
         // answer is drawn above it.
         const kept = resultsEl._dirToken === token ? resultsEl.querySelector('[data-pod-dir]') : null;
+        const keptLvx = resultsEl._lvxToken === token ? resultsEl.querySelector('[data-lvx]') : null;
         if (opts.waiting) html += '<div class="loading small">Searching</div>';
-        else if (nothing && !dir && !opts.failed.length) html = '<div class="empty-state">No results</div>';
+        else if (nothing && !dir && !opts.lvx && !opts.failed.length) html = '<div class="empty-state">No results</div>';
+        if (opts.lvx) html += '<div class="pod-dir" data-lvx></div>';
         if (dir) html += '<div class="pod-dir" data-pod-dir></div>';
         resultsEl.innerHTML = html;
         this.bindSearchClicks(resultsEl);
         if (kept) resultsEl.querySelector('[data-pod-dir]').replaceWith(kept);
+        if (keptLvx) resultsEl.querySelector('[data-lvx]').replaceWith(keptLvx);
+        if (opts.lvx && resultsEl._lvxToken !== token) {
+            resultsEl._lvxToken = token;
+            this._lvxSection(query, resultsEl, token, opts);
+        }
         // Once every library has answered: it leaves out what they found.
         if (dir && !opts.waiting && resultsEl._dirToken !== token) {
             resultsEl._dirToken = token;
@@ -5364,9 +5381,10 @@ const App = {
         const finished = !!progress?.isFinished;
         const authors = meta.authors?.length ? meta.authors.map(a =>
             `<a href="#" class="author-link" data-author-id="${a.id}" data-author-name="${esc(a.name)}">${esc(a.name)}</a>`).join(', ') : esc(meta.authorName || '');
-        const by = [meta.narratorName ? `Read by ${meta.narratorName}` : '', duration ? fmtDur(duration, true) : ''].filter(Boolean).join(' · ');
+        const reader = meta.narratorName || (meta.narrators || []).map(x => x?.name || x).join(', ');
+        const by = [reader ? `Read by ${reader}` : '', duration ? fmtDur(duration, true) : ''].filter(Boolean).join(' · ');
         const act = (attrs, ic, label) => `<button type="button" class="act" ${attrs}>${icon(ic)}<span>${label}</span></button>`;
-        const n = chapters.length;
+        const n = chapters.length, lv = item.librivox;   // a LibriVox book (Rhapsode): { kept, canKeep, pageUrl }
 
         let html = '<div class="detail-view book-page" data-own-title>';
         html += '<div class="hero">';
@@ -5381,14 +5399,14 @@ const App = {
         html += '<div class="stripl"><span data-bk="ch"></span><span data-bk="left"></span></div>';
         html += `<button class="play-btn-large" id="detail-play"><span class="pk-ic">${icon('play')}${icon('pause')}</span><b data-bk="go"></b><small data-bk="where"></small></button>`;
         html += '<div class="acts">' + (item.media?.audioFiles?.length ? act('id="detail-save"', 'save', 'Save') : '')
-            + act(`id="detail-finish"${finished ? ' aria-haspopup="menu"' : ''}`, 'check', finished ? 'Finished' : 'Mark finished') + act('id="detail-info" aria-expanded="false"', 'info', 'Details') + '</div>';
+            + act(`id="detail-finish"${finished ? ' aria-haspopup="menu"' : ''}`, 'check', finished ? 'Finished' : 'Mark finished') + (lv?.canKeep ? act(`id="detail-keep"${lv.kept ? ' aria-haspopup="menu"' : ''}`, 'plus', lv.kept ? 'In library' : 'Add to library') : '') + act('id="detail-info" aria-expanded="false"', 'info', 'Details') + '</div>';
         html += '<div id="offline-controls" class="offline-controls" role="status"></div></div>';
         const facts = [['Series', meta.seriesName], ['Published', [meta.publisher, meta.publishedYear].filter(Boolean).join(', ')], ['Genre', (meta.genres || []).join(', ')],
             ['Language', meta.language], ['Length', duration ? formatTime(duration) + (n ? ` · ${n} chapter${n === 1 ? '' : 's'}` : '') : ''], ['Files', this._formatLabel(item)]].filter(f => f[1]);
         html += '<dl class="facts hidden" data-bk="facts">' + facts.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('') + '</dl>';
         if (meta.description) html += `<div class="desc clamp" data-more><p>${esc(this._plainText(meta.description))}</p><button type="button" class="text-btn">More</button></div>`;
         // The page's ⋯ (App._openPageMenu presses the button here).
-        html += '<div hidden data-page-menu>' + (this.shimCanDelete ? '<button id="detail-delete" data-danger>Delete from pCloud…</button>' : '') + '</div>';
+        html += '<div hidden data-page-menu>' + (lv ? '<button id="detail-lvx">About this recording</button>' : this.shimCanDelete ? '<button id="detail-delete" data-danger>Delete from pCloud…</button>' : '') + '</div>';
 
         if (n) {
             html += '<h3 class="sec">Chapters<button type="button" data-bk="jump">Jump to current</button></h3><ul class="tracklist chapters">';
@@ -5438,6 +5456,13 @@ const App = {
             Player.startItem(item, finished ? 0 : currentTime > 0 ? currentTime : null);
         });
         document.getElementById('detail-delete')?.addEventListener('click', () => this.confirmDeleteItem(item.id, meta.title || 'this book', item));
+        document.getElementById('detail-lvx')?.addEventListener('click', () => window.open(lv.pageUrl, '_blank', 'noopener'));
+        const keepBtn = document.getElementById('detail-keep');
+        keepBtn?.classList.toggle('is-on', lv.kept);
+        keepBtn?.addEventListener('click', () => {
+            if (lv.kept) this.openMenu(keepBtn, [{ label: 'Take out of the library', sub: 'Your place in it is kept', act: () => this._keepLibrivox(item, keepBtn) }]);
+            else this._keepLibrivox(item, keepBtn);
+        });
         document.getElementById('detail-finish')?.addEventListener('click', async (e) => {
             const btn = e.currentTarget;
             const mark = async (want) => {
@@ -6712,7 +6737,7 @@ const App = {
         const failed = (what) => (err) => alert(`${what} failed: ${err.message}`);
         if (!episodeId) {
             items.push({ label: 'Mark as finished', act: () => this._markBook(itemId, true).catch(failed('Change')) });
-            if (this.shimCanDelete) items.push({ label: 'Delete from pCloud…', danger: true, act: () => this.confirmDeleteItem(itemId, title || 'this book') });
+            if (this.shimCanDelete) items.push({ label: this._isLvxId(itemId) ? 'Remove…' : 'Delete from pCloud…', danger: true, act: () => this.confirmDeleteItem(itemId, title || 'this book') });
             this.openMenu(ring, items, title);
             return;
         }
@@ -8328,7 +8353,7 @@ const App = {
         if (dirRows.length) html += `<div class="section-title">Podcast directory</div><ul class="tracklist${few ? ' few' : ''}">` + dirRows.map((r, i) => this._dirResultRow(r, i, followed.has(this._feedKey(r.feedUrl)))).join('') + '</ul>'
             + (few ? `<button class="text-btn rows-more" data-dir-all>Show all ${dirRows.length}</button>` : '');
         if (!html) {
-            const nothingAbove = !box.previousElementSibling;
+            const nothingAbove = !box.previousElementSibling;   // LibriVox's part says it for itself
             html = error ? `<div class="empty-state">Couldn't search the podcast directory: ${esc(error.message)}</div>`
                 : nothingAbove ? '<div class="empty-state">No results</div>' : '';
         }
@@ -8341,7 +8366,7 @@ const App = {
     // don't follow, one tap to look, one to follow.
     async _renderServerBrowse(el) {
         const token = el._searchToken = (el._searchToken || 0) + 1;
-        el.innerHTML = `<div class="pod-find-status text-muted">${this._searchLibs(null).some(l => l.mediaType !== 'podcast') ? 'Books, shows, episodes, authors and series; the podcast directory too.' : 'Your podcasts, and the podcast directory.'} Or paste a feed URL.</div>`;
+        el.innerHTML = `<div class="pod-find-status text-muted">${this._searchLibs(null).some(l => l.mediaType !== 'podcast') ? `Books, shows, episodes, authors and series; the podcast directory${this._lvxIn(this._searchLibs(null)) ? ' and free audiobooks on LibriVox' : ''} too.` : 'Your podcasts, and the podcast directory.'} Or paste a feed URL.</div>`;
         const server = await this._loadServerShows();
         if (el._searchToken !== token) return;
         const shows = (server || []).filter(s => !s.following);
@@ -8409,6 +8434,75 @@ const App = {
                 autoDownloadEpisodes: true,
             },
         };
+    },
+
+    // ── LibriVox: free audiobooks (Rhapsode, 2026-12-29) ──
+    // Below the library's own answer wherever books are searched. A result
+    // opens as an ordinary book page; the server stores the book out of
+    // sight until "Add to library" there (`item.librivox`).
+    _lvxIn(libs) { return this.shimLibrivox && libs.some(l => l.mediaType !== 'podcast'); },
+    _lvxMemo: new Map(), // words → { at, results }
+    async _lvxSearch(term) {
+        const key = ABS.serverUrl + '|' + term.toLowerCase(), had = this._lvxMemo.get(key);
+        if (had && Date.now() - had.at < 600000) return had.results;
+        const r = await this._shimCall('/api/librivox/search?q=' + encodeURIComponent(term));
+        const results = Array.isArray(r?.results) ? r.results : [];
+        if (this._lvxMemo.size > 40) this._lvxMemo.clear();
+        this._lvxMemo.set(key, { at: Date.now(), results });
+        return results;
+    },
+    async _lvxSection(term, el, token, opts) {
+        const box = () => el._searchToken === token ? el.querySelector('[data-lvx]') : null;
+        const say = (html) => { const b = box(); if (b) b.innerHTML = html; };
+        if (term.length < 3) { if (!box()?.previousElementSibling) say('<div class="empty-state">No results</div>'); return; }
+        const title = '<div class="section-title">Free audiobooks on LibriVox</div>';
+        say(title + '<div class="pod-find-status text-muted">Searching LibriVox…</div>');
+        if (!opts.now && !this._lvxMemo.has(ABS.serverUrl + '|' + term.toLowerCase())) await new Promise(r => setTimeout(r, 450));
+        if (!box()) return;
+        let results;
+        try { results = await this._lvxSearch(term); }
+        catch (e) { say(`${title}<div class="listen-note"><span>${esc(e.message)}</span></div>`); return; }
+        if (!results.length) { say(title + '<div class="pod-find-status text-muted">Nothing there by that title or author.</div>'); return; }
+        const few = results.length > 6 && !el._lvxAll;
+        say(`${title}<ul class="tracklist${few ? ' few' : ''}">` + results.map((r, i) =>
+            `<li class="tracklist-item abb-item pod-find-row" data-lvx-i="${i}"><button type="button" class="abb-main lvx-open">`
+            + `<img class="abb-cover pod-server-cover" src="${esc(r.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">`
+            + `<span class="tracklist-title"><strong>${esc(r.title)}</strong><span class="text-muted">${esc([r.author, r.duration ? fmtDur(r.duration, true) : '', r.language].filter(Boolean).join(' · '))}</span></span></button></li>`).join('') + '</ul>'
+            + (few ? `<button class="text-btn rows-more" data-lvx-all>Show all ${results.length}</button>` : ''));
+        const b = box();
+        b?.querySelector('[data-lvx-all]')?.addEventListener('click', (e) => { b.querySelector('.few').classList.remove('few'); e.currentTarget.remove(); });
+        b?.querySelectorAll('[data-lvx-i]').forEach(li => li.addEventListener('click', () => this._openLibrivox(results[Number(li.dataset.lvxI)], li)));
+    },
+    async _openLibrivox(r, li) {
+        if (li.classList.contains('is-opening')) return;
+        li.classList.add('is-opening');
+        const sub = li.querySelector('.text-muted'), was = sub.textContent;
+        sub.innerHTML = '<span class="abb-spinner"></span>Opening…';
+        try {
+            const { id } = await this._shimCall('/api/librivox/open', { method: 'POST', body: JSON.stringify({ identifier: r.identifier }) });
+            if (!li.isConnected) return;
+            this._openFromSearch(() => this.showItem(id));
+        } catch (e) {
+            if (li.isConnected) alert(`Couldn't open ${r.title}: ${e.message}`);
+        } finally {
+            li.classList.remove('is-opening');
+            if (sub.isConnected) sub.textContent = was;
+        }
+    },
+    // The book page's "Add to library", or taking it out again.
+    async _keepLibrivox(item, btn) {
+        const keep = !item.librivox.kept, label = btn.querySelector('span');
+        btn.disabled = true;
+        try {
+            const books = this._realLibraries().filter(l => l.mediaType !== 'podcast');
+            const to = books.find(l => l.id === this.currentLibraryId) || books[0];
+            await this._shimCall(`/api/librivox/${encodeURIComponent(item.id)}/keep`, keep ? { method: 'PUT', body: JSON.stringify({ libraryId: to?.id }) } : { method: 'DELETE' });
+            item.librivox.kept = keep;
+            btn.classList.toggle('is-on', keep);
+            label.textContent = keep ? 'In library' : 'Add to library';
+            this._invalidateTabCache();
+        } catch (e) { alert(`Couldn't ${keep ? 'add it' : 'take it out'}: ${e.message}`); }
+        finally { btn.disabled = false; }
     },
 
     // A directory result opens as its show page. A feed the server doesn't
@@ -9876,7 +9970,7 @@ const App = {
             items.push({ label: 'Play', act: () => this.quickPlay(id) });
             items.push({ label: 'Open', act: () => this.showItem(id) });
             items.push({ label: 'Mark as finished', act: () => this._markBook(id, true).catch(failed('Change')) });
-            if (this.shimCanDelete) items.push({ label: 'Delete from pCloud…', danger: true, act: () => this.confirmDeleteItem(id, title || 'this book') });
+            if (this.shimCanDelete) items.push({ label: this._isLvxId(id) ? 'Remove…' : 'Delete from pCloud…', danger: true, act: () => this.confirmDeleteItem(id, title || 'this book') });
         }
         // openMenu hangs a menu under its anchor: a point, here.
         const at = { getBoundingClientRect: () => ({ left: x, right: x, top: y, bottom: y, width: 0, height: 0 }) };
