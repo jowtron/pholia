@@ -1064,6 +1064,12 @@ const Player = {
             // episode, 30 s before the last one ended).
             if (!opts.pinned) await App?.pinMediaMode?.(url);
             this.audio.src = url;
+            // Another file: where the last one stood says nothing about this
+            // one. Left in place, an episode started while something else
+            // played looked like a jump back into its pre-roll "on purpose",
+            // so the ad stayed and only the button showed (Fish, 2026-12-28).
+            // Here and not in startItem: the old sound ticks on until now.
+            this._lastTickGt = null;
         }
         // iOS completes a seek on a PLAYING element in two stages — a quick
         // approximate one that starts sound, then the precise one that snaps
