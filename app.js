@@ -523,6 +523,7 @@ const App = {
         document.getElementById('downloads-btn').addEventListener('click', () => this.showDownloads());
         document.getElementById('page-more').addEventListener('click', (e) => this._openPageMenu(e.currentTarget));
         document.getElementById('abb-btn').addEventListener('click', () => this.toggleAdd());
+        for (const id of ['lvx-btn', 'rail-lvx']) document.getElementById(id).addEventListener('click', () => { if (this._addrNow() !== 'librivox') this.showLibrivox(); });
         document.getElementById('content').addEventListener('scroll', (e) => {
             if (e.target.classList?.contains('h-scroll')) this._markShelves(e.target);
         }, true);
@@ -2644,6 +2645,7 @@ const App = {
         // search finds podcasts instead.
         $('abb-btn').classList.toggle('hidden', !this.abbAvailable || !(root === 'listen' || root === 'add' || (root === 'library' && this.currentMediaType !== 'podcast')));
         $('abb-btn').classList.toggle('active', tab === 'add');
+        $('lvx-btn').classList.toggle('hidden', !this._lvxIn(this._realLibraries()) || !(root === 'listen' || (root === 'library' && this.currentMediaType !== 'podcast')));
         $('search-overlay').classList.toggle('hidden', root !== 'search');
         if (!page) $('page-more').classList.add('hidden');
         this._paintRail();
@@ -4958,7 +4960,8 @@ const App = {
     _saveRecent(list) { try { if (list.length) localStorage.setItem(this._recentKey(), JSON.stringify(list.slice(0, 10))); else localStorage.removeItem(this._recentKey()); } catch {} },
     _searchWords() {
         if (this._inlineSearching) return document.getElementById('inline-search-input').value;
-        return this.currentTab === 'search' && !this.navStack.length ? document.getElementById('search-input').value : '';
+        if (this.currentTab === 'search' && !this.navStack.length) return document.getElementById('search-input').value;
+        return document.querySelector('#content [data-found]') ? document.getElementById('lvx-q').value : '';   // LibriVox's own page
     },
     _noteSearch(words = this._searchWords()) {
         const q = (words || '').trim();
@@ -5053,8 +5056,8 @@ const App = {
         const token = resultsEl._searchToken = (resultsEl._searchToken || 0) + 1;
         if (!query || query.length < 2) {
             if (dir && !target && !query) this._renderServerBrowse(resultsEl, dir);
-            else resultsEl.innerHTML = target ? '' : this._recentHtml() + '<div class="pod-find-status text-muted">Books, shows, episodes, authors and series.' + (this._lvxIn(libs) ? ' Free audiobooks on LibriVox too.' : '') + '</div>';
-            if (!target && !dir) this._bindRecent(resultsEl);
+            else resultsEl.innerHTML = target ? '' : (lvx ? this._lvxDoorHtml() : '') + this._recentHtml() + '<div class="pod-find-status text-muted">Books, shows, episodes, authors and series.' + (this._lvxIn(libs) ? ' Free audiobooks on LibriVox too.' : '') + '</div>';
+            if (!target && !dir) { this._bindRecent(resultsEl); this._bindLvxDoor(resultsEl); }
             return;
         }
         // A pasted feed URL is a show to open, not words to find: the
@@ -5466,6 +5469,9 @@ const App = {
         // The page's ⋯ (App._openPageMenu presses the button here).
         html += '<div hidden data-page-menu>' + (lv ? '<button id="detail-lvx">About this recording</button>' : this.shimCanDelete ? '<button id="detail-delete" data-danger>Delete from pCloud…</button>' : '') + '</div>';
 
+        const more = lv ? [...(lv.authors || []).map(p => ['author', p, 'More by ']), ...(lv.readers || []).map(p => ['reader', p, 'More read by '])].filter(([, p]) => p.titles > 1) : [];
+        if (more.length) html += '<div class="list-view lvx-more">' + more.map(([k, p, w]) => this._lvxLinkHtml(k, p.id, p.name, w + p.name, p.titles)).join('') + '</div>';
+
         if (n) {
             html += '<h3 class="sec">Chapters<button type="button" data-bk="jump">Jump to current</button></h3><ul class="tracklist chapters">';
             chapters.forEach((ch, i) => {
@@ -5514,6 +5520,7 @@ const App = {
             Player.startItem(item, finished ? 0 : currentTime > 0 ? currentTime : null);
         });
         document.getElementById('detail-delete')?.addEventListener('click', () => this.confirmDeleteItem(item.id, meta.title || 'this book', item));
+        this._bindLvxLinks(document.querySelector('#content .lvx-more'));
         document.getElementById('detail-lvx')?.addEventListener('click', () => window.open(lv.pageUrl, '_blank', 'noopener'));
         const keepBtn = document.getElementById('detail-keep');
         keepBtn?.classList.toggle('is-on', lv.kept);
@@ -8424,8 +8431,9 @@ const App = {
     // don't follow, one tap to look, one to follow.
     async _renderServerBrowse(el) {
         const token = el._searchToken = (el._searchToken || 0) + 1;
-        el.innerHTML = `${this._recentHtml()}<div class="pod-find-status text-muted">${this._searchLibs(null).some(l => l.mediaType !== 'podcast') ? `Books, shows, episodes, authors and series; the podcast directory${this._lvxIn(this._searchLibs(null)) ? ' and free audiobooks on LibriVox' : ''} too.` : 'Your podcasts, and the podcast directory.'} Or paste a feed URL.</div>`;
+        el.innerHTML = `${this._lvxIn(this._searchLibs(null)) ? this._lvxDoorHtml() : ''}${this._recentHtml()}<div class="pod-find-status text-muted">${this._searchLibs(null).some(l => l.mediaType !== 'podcast') ? `Books, shows, episodes, authors and series; the podcast directory${this._lvxIn(this._searchLibs(null)) ? ' and free audiobooks on LibriVox' : ''} too.` : 'Your podcasts, and the podcast directory.'} Or paste a feed URL.</div>`;
         this._bindRecent(el);
+        this._bindLvxDoor(el);
         const server = await this._loadServerShows();
         if (el._searchToken !== token) return;
         const shows = (server || []).filter(s => !s.following);
@@ -8496,41 +8504,232 @@ const App = {
     },
 
     // ── LibriVox: free audiobooks (Rhapsode, 2026-12-29) ──
-    // Below the library's own answer wherever books are searched. A result
-    // opens as an ordinary book page; the server stores the book out of
-    // sight until "Add to library" there (`item.librivox`).
+    // Its own page (#lvx-btn beside the AudioBookBay one, the rail, the top
+    // of Search), and a part below the library's own answer wherever books
+    // are searched. A result opens as an ordinary book page; the server
+    // stores the book out of sight until "Add to library" there
+    // (`item.librivox`). Routes: docs/LIBRIVOX.md in ABS_shim.
     _lvxIn(libs) { return this.shimLibrivox && libs.some(l => l.mediaType !== 'podcast'); },
-    _lvxMemo: new Map(), // words → { at, results }
-    async _lvxSearch(term) {
-        const key = ABS.serverUrl + '|' + term.toLowerCase(), had = this._lvxMemo.get(key);
-        if (had && Date.now() - had.at < 600000) return had.results;
-        const r = await this._shimCall('/api/librivox/search?q=' + encodeURIComponent(term));
-        const results = Array.isArray(r?.results) ? r.results : [];
-        if (this._lvxMemo.size > 40) this._lvxMemo.clear();
-        this._lvxMemo.set(key, { at: Date.now(), results });
-        return results;
+    _lvxMemo: new Map(), // address → { at, d }
+    async _lvxGet(path) {
+        const key = ABS.serverUrl + '|' + path, had = this._lvxMemo.get(key);
+        if (had && Date.now() - had.at < 600000) return had.d;
+        const d = await this._shimCall('/api/librivox/' + path);
+        if (this._lvxMemo.size > 60) this._lvxMemo.clear();
+        if (d?.ready !== false) this._lvxMemo.set(key, { at: Date.now(), d });
+        return d;
     },
+    _lvxRowHtml(r, i) {
+        const by = [r.author, r.reader ? `read by ${r.reader}` : '', r.duration ? fmtDur(r.duration, true).replace(/ /g, '\u00a0') : '', r.language === 'English' ? '' : r.language].filter(Boolean).join(' · ');
+        return `<li class="tracklist-item abb-item pod-find-row" data-lvx-i="${i}"><button type="button" class="abb-main lvx-open">`
+            + `<img class="abb-cover pod-server-cover" src="${esc(r.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">`
+            + `<span class="tracklist-title"><strong>${esc(r.title)}</strong><span class="text-muted">${esc(by)}</span></span></button></li>`;
+    },
+    _bindLvxRows(el, results) {
+        el?.querySelectorAll('[data-lvx-i]:not([data-on])').forEach(li => {
+            li.dataset.on = '';
+            li.addEventListener('click', () => this._openLibrivox(results[Number(li.dataset.lvxI)], li));
+        });
+    },
+    // One line that leads to a list: a genre, an author, a reader.
+    _lvxLinkHtml(kind, id, name, label, n) {
+        return `<button type="button" class="list-item lvx-link" data-lvx-go="${esc(kind)}" data-id="${esc(id)}" data-name="${esc(name)}"><span class="list-name">${esc(label)}</span>${n ? `<span class="list-count">${Number(n).toLocaleString()}</span>` : ''}</button>`;
+    },
+    _bindLvxLinks(el) {
+        el?.querySelectorAll('[data-lvx-go]:not([data-on])').forEach(b => {
+            b.dataset.on = '';
+            const { lvxGo: kind, id, name } = b.dataset;
+            b.addEventListener('click', () => this._openFromSearch(() => kind === 'people' ? this.showLvxPeople(id) : kind === 'words' ? this.showLibrivox({ q: id }) : this.showLvxTitles({ [kind]: id }, name)));
+        });
+    },
+    _lvxPeopleHtml(d) {
+        const part = (kind, list) => {
+            const title = kind === 'author' ? 'Authors' : 'Readers';
+            return list?.length ? `<div class="section-title">${title}</div><div class="list-view">${list.map(p => this._lvxLinkHtml(kind, p.id, p.name, p.name, p.titles)).join('')}</div>` : '';
+        };
+        return part('author', d.authors) + part('reader', d.readers);
+    },
+    _lvxDoorHtml() {
+        return `<button type="button" class="list-item lvx-door" data-lvx-door>${icon('lvx')}<span><span class="list-name">Free audiobooks from LibriVox</span><span class="list-count">Browse by genre, author or reader</span></span></button>`;
+    },
+    _bindLvxDoor(el) { el.querySelector('[data-lvx-door]')?.addEventListener('click', () => this._openFromSearch(() => this.showLibrivox())); },
+
+    // `st` is the page's own memory: Back draws it again with what was typed
+    // and loaded.
+    showLibrivox(st = {}) {
+        this._navAddr = 'librivox';
+        this.pushNav('LibriVox', () => this.showLibrivox(st));
+        this.setContent('<div class="lvx-page"><p class="lvx-intro text-muted">Free audiobooks in the public domain, read by volunteers.</p>'
+            + '<div class="search-bar"><span class="search-wrap"><input type="text" id="lvx-q" placeholder="Title, author or reader" autocomplete="off" autocapitalize="off" autocorrect="off" enterkeyhint="search" aria-label="Search LibriVox"><button type="button" class="search-clear" id="lvx-clear" aria-label="Clear search">×</button></span></div>'
+            + '<div data-lvx-body></div></div>');
+        const input = document.getElementById('lvx-q'), body = document.querySelector('#content [data-lvx-body]');
+        input.value = st.q || '';
+        let timer;
+        const draw = () => { clearTimeout(timer); st.q = input.value.trim(); if (st.q.length > 1) this._lvxFind(body, st); else this._lvxHome(body, st); };
+        input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(draw, input.value.trim() ? 300 : 0); });
+        input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); this._noteSearch(input.value); draw(); input.blur(); } });
+        this._wireSearchClear(input, document.getElementById('lvx-clear'), draw);
+        draw();
+    },
+    async _lvxHome(el, st) {
+        const paint = () => {
+            const { b, top } = st.home;
+            const links = (l) => `<div class="list-view lvx-links">${l.join('')}</div>`;
+            el.innerHTML = (b.ready ? '' : '<div class="listen-note"><span>The catalogue is still being read, which takes an hour or two the first time. Until then, search works.</span></div>')
+                + (b.ready ? '<div class="chips">' + [['sort', 'popular', 'Popular'], ['sort', 'newest', 'Newest'], ['people', 'authors', 'Authors'], ['people', 'readers', 'Readers']].map(([k, id, n]) => `<button type="button" data-lvx-go="${k}" data-id="${id}" data-name="${n}">${n}</button>`).join('') + '</div>' : '')
+                + (top.length ? `<div class="section-title">Most popular</div><ul class="tracklist">${top.map((r, i) => this._lvxRowHtml(r, i)).join('')}</ul>` : '')
+                + b.sections.map(s => `<div class="section-title">${esc(s.name)}</div>` + links(s.genres.map(g => this._lvxLinkHtml('genre', g.id, g.name, g.name, g.titles)))).join('');
+            this._bindLvxRows(el, top);
+            this._bindLvxLinks(el);
+            this._placeNewPage(document.getElementById('content'));
+        };
+        const turn = el._turn = (el._turn || 0) + 1;
+        if (st.home) return paint();
+        el.innerHTML = '<div class="loading">Loading</div>';
+        try {
+            const b = await this._lvxGet('browse');
+            const top = b.ready ? (await this._lvxGet('titles')).results.slice(0, 5) : [];
+            if (b.ready) st.home = { b, top };
+            if (!el.isConnected || el._turn !== turn) return;
+            if (b.ready) paint(); else { st.home = { b, top }; paint(); st.home = null; }
+        } catch (e) { if (el._turn === turn) this._lvxFailed(el, e, () => this._lvxHome(el, st)); }
+    },
+    _lvxFailed(el, e, again) {
+        if (!el.isConnected) return;
+        el.innerHTML = `<div class="empty-state stacked"><b>Couldn't load LibriVox</b><span>${esc(e.message)}</span><button class="text-btn">Try again</button></div>`;
+        el.querySelector('button').addEventListener('click', again);
+    },
+    async _lvxFind(el, st) {
+        const q = st.q, turn = el._turn = (el._turn || 0) + 1;
+        if (!el.querySelector('[data-found]')) el.innerHTML = '<div class="loading">Searching</div>';
+        let d;
+        try { d = await this._lvxGet('search?q=' + encodeURIComponent(q)); }
+        catch (e) { if (el._turn === turn) this._lvxFailed(el, e, () => this._lvxFind(el, st)); return; }
+        if (!el.isConnected || el._turn !== turn) return;
+        // Readers after the books, unless the list of books goes on and on.
+        const above = this._lvxPeopleHtml(d.more ? d : { authors: d.authors }), below = d.more ? '' : this._lvxPeopleHtml({ readers: d.readers });
+        el.innerHTML = '<div data-found>' + above
+            + (d.results.length ? '<div class="section-title">Books</div><div data-list></div>' : above || below ? '' : '<div class="empty-state">Nothing there by that title, author or reader.</div>') + below + '</div>';
+        this._bindLvxLinks(el);
+        const list = el.querySelector('[data-list]');
+        // Back: as many as were loaded.
+        if (st.found?.q !== q) st.found = { q, path: 'titles?q=' + encodeURIComponent(q), items: d.results, more: d.more, page: 0 };
+        if (list) this._lvxList(list, st.found, (r, i) => this._lvxRowHtml(r, i));
+    },
+    // A list that grows as its end comes near. m: { path, items, more, page }.
+    _lvxList(el, m, row, people) {
+        el.innerHTML = (people ? '<div class="list-view lvx-links" data-rows>' : '<ul class="tracklist" data-rows>') + m.items.map(row).join('') + (people ? '</div>' : '</ul>') + '<div data-end></div>';
+        const rows = el.querySelector('[data-rows]'), end = el.querySelector('[data-end]');
+        const bind = () => { if (people) this._bindLvxLinks(rows); else this._bindLvxRows(rows, m.items); };
+        bind();
+        this._placeNewPage(document.getElementById('content'));   // Back: now the page is long enough
+        if (!m.more) { end.remove(); return; }
+        let busy = false;
+        const watch = new IntersectionObserver((es) => { if (es.some(e => e.isIntersecting)) more(); }, { root: document.getElementById('content'), rootMargin: '1200px 0px' });
+        const more = async () => {
+            if (busy) return;
+            if (!end.isConnected) { watch.disconnect(); return; }
+            busy = true;
+            try {
+                const d = await this._lvxGet(`${m.path}&page=${m.page + 1}`);
+                if (!end.isConnected) { watch.disconnect(); return; }
+                const from = m.items.length;
+                m.items = m.items.concat(d.results); m.page++; m.more = d.more;
+                rows.insertAdjacentHTML('beforeend', d.results.map((r, i) => row(r, from + i)).join(''));
+                bind();
+                watch.disconnect();
+                if (m.more) watch.observe(end); else end.remove();   // looks again: the end may still be in view
+            } catch {
+                watch.disconnect();
+                end.innerHTML = '<button class="text-btn abb-more">Couldn\'t load more. Try again</button>';
+                end.firstChild.onclick = () => { end.innerHTML = ''; watch.observe(end); };
+            } finally { busy = false; }
+        };
+        watch.observe(end);
+    },
+    _lvxLang() { try { return localStorage.getItem('pholia_lvx_lang') || ''; } catch { return ''; } },
+    LVX_SORTS: { popular: 'Popularity', newest: 'Newest', title: 'Title' },
+    // what: one of { genre }, { author }, { reader }, { sort }.
+    async showLvxTitles(what, name, st = {}) {
+        const [kind, id] = Object.entries(what)[0];
+        this._navAddr = this._addr('librivox', kind, id, name);
+        this.pushNav(name, () => this.showLvxTitles(what, name, st));
+        st.sort ||= what.sort || 'popular';
+        this.setContent('<div class="lvx-page"><div class="lvx-tools"><button type="button" class="sortl" data-sort></button><button type="button" class="sortl" data-lang aria-haspopup="menu"></button></div><div data-lvx-body></div></div>');
+        const page = document.querySelector('#content .lvx-page'), body = page.querySelector('[data-lvx-body]');
+        const sortBtn = page.querySelector('[data-sort]'), langBtn = page.querySelector('[data-lang]');
+        const load = async () => {
+            const lang = this._lvxLang();
+            sortBtn.innerHTML = `<span>Sorted by <b>${this.LVX_SORTS[st.sort].toLowerCase()}</b></span>`;
+            langBtn.innerHTML = `<span>${esc(lang || 'All languages')}</span>${icon('filter')}`;
+            const path = 'titles?' + new URLSearchParams({ ...(kind === 'sort' ? {} : { [kind]: id }), sort: st.sort, ...(lang ? { language: lang } : {}) });
+            const turn = body._turn = (body._turn || 0) + 1;
+            if (st.list?.path !== path) {
+                body.innerHTML = '<div class="loading">Loading</div>';
+                try { const d = await this._lvxGet(path); st.list = { path, items: d.results, more: d.more, page: 0 }; }
+                catch (e) { if (body._turn === turn) this._lvxFailed(body, e, load); return; }
+                if (!body.isConnected || body._turn !== turn) return;
+            }
+            if (st.list.items.length) this._lvxList(body, st.list, (r, i) => this._lvxRowHtml(r, i));
+            else body.innerHTML = `<div class="empty-state">Nothing here${lang ? ' in ' + esc(lang) : ''}.</div>`;
+        };
+        sortBtn.addEventListener('click', () => this.openMenu(sortBtn, Object.entries(this.LVX_SORTS).map(([k, label]) => ({ label, on: st.sort === k, act: () => { st.sort = k; load(); } })), 'Sort by'));
+        langBtn.addEventListener('click', async () => {
+            let langs = [];
+            try { langs = (await this._lvxGet('browse')).languages; } catch {}
+            const pick = (l) => () => { try { localStorage.setItem('pholia_lvx_lang', l); } catch {} load(); };
+            const now = this._lvxLang();
+            this.openMenu(langBtn, [{ label: 'All languages', on: !now, act: pick('') }, ...langs.map(l => ({ label: l.name, sub: `${l.titles.toLocaleString()} book${l.titles === 1 ? '' : 's'}`, on: now === l.name, act: pick(l.name) }))], 'Language');
+        });
+        load();
+    },
+    async showLvxPeople(kind, st = {}) {   // 'authors' or 'readers'
+        const one = kind.slice(0, -1);
+        this._navAddr = this._addr('librivox', kind);
+        this.pushNav(kind === 'authors' ? 'LibriVox authors' : 'LibriVox readers', () => this.showLvxPeople(kind, st));
+        this.setContent(`<div class="lvx-page"><div class="search-bar"><span class="search-wrap"><input type="text" id="lvx-q" placeholder="Find ${one === 'author' ? 'an author' : 'a reader'}" autocomplete="off" autocapitalize="off" autocorrect="off" enterkeyhint="search"><button type="button" class="search-clear" id="lvx-clear" aria-label="Clear">×</button></span></div><div data-lvx-body></div></div>`);
+        const input = document.getElementById('lvx-q'), body = document.querySelector('#content [data-lvx-body]');
+        input.value = st.q || '';
+        let timer;
+        const load = async () => {
+            clearTimeout(timer);
+            st.q = input.value.trim();
+            const path = `${kind}?q=${encodeURIComponent(st.q)}`, turn = body._turn = (body._turn || 0) + 1;
+            if (st.list?.path !== path) {
+                if (!body.firstChild) body.innerHTML = '<div class="loading">Loading</div>';
+                try { const d = await this._lvxGet(path); if (body._turn === turn) st.list = { path, items: d.results, more: d.more, page: 0 }; }
+                catch (e) { if (body._turn === turn) this._lvxFailed(body, e, load); return; }
+                if (!body.isConnected || body._turn !== turn) return;
+            }
+            if (st.list.items.length) this._lvxList(body, st.list, (p) => this._lvxLinkHtml(one, p.id, p.name, p.name, p.titles), true);
+            else body.innerHTML = '<div class="empty-state">Nobody by that name.</div>';
+        };
+        input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(load, 300); });
+        input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); load(); input.blur(); } });
+        this._wireSearchClear(input, document.getElementById('lvx-clear'), load);
+        load();
+    },
+
+    // LibriVox's part of an ordinary search.
     async _lvxSection(term, el, token, opts) {
         const box = () => el._searchToken === token ? el.querySelector('[data-lvx]') : null;
         const say = (html) => { const b = box(); if (b) b.innerHTML = html; };
         if (term.length < 3) { if (!box()?.previousElementSibling) say('<div class="empty-state">No results</div>'); return; }
         const title = '<div class="section-title">Free audiobooks on LibriVox</div>';
         say(title + '<div class="pod-find-status text-muted">Searching LibriVox…</div>');
-        if (!opts.now && !this._lvxMemo.has(ABS.serverUrl + '|' + term.toLowerCase())) await new Promise(r => setTimeout(r, 450));
+        const path = 'search?q=' + encodeURIComponent(term);
+        if (!opts.now && !this._lvxMemo.has(ABS.serverUrl + '|' + path)) await new Promise(r => setTimeout(r, 300));
         if (!box()) return;
-        let results;
-        try { results = await this._lvxSearch(term); }
+        let d;
+        try { d = await this._lvxGet(path); }
         catch (e) { say(`${title}<div class="listen-note"><span>${esc(e.message)}</span></div>`); return; }
-        if (!results.length) { say(title + '<div class="pod-find-status text-muted">Nothing there by that title or author.</div>'); return; }
-        const few = results.length > 6 && !el._lvxAll;
-        say(`${title}<ul class="tracklist${few ? ' few' : ''}">` + results.map((r, i) =>
-            `<li class="tracklist-item abb-item pod-find-row" data-lvx-i="${i}"><button type="button" class="abb-main lvx-open">`
-            + `<img class="abb-cover pod-server-cover" src="${esc(r.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">`
-            + `<span class="tracklist-title"><strong>${esc(r.title)}</strong><span class="text-muted">${esc([r.author, r.duration ? fmtDur(r.duration, true) : '', r.language].filter(Boolean).join(' · '))}</span></span></button></li>`).join('') + '</ul>'
-            + (few ? `<button class="text-btn rows-more" data-lvx-all>Show all ${results.length}</button>` : ''));
-        const b = box();
-        b?.querySelector('[data-lvx-all]')?.addEventListener('click', (e) => { b.querySelector('.few').classList.remove('few'); e.currentTarget.remove(); });
-        b?.querySelectorAll('[data-lvx-i]').forEach(li => li.addEventListener('click', () => this._openLibrivox(results[Number(li.dataset.lvxI)], li)));
+        const results = d.results || [], people = this._lvxPeopleHtml(d);
+        if (!results.length && !people) { say(title + '<div class="pod-find-status text-muted">Nothing there by that title, author or reader.</div>'); return; }
+        const few = results.slice(0, 6);
+        say((results.length ? title + `<ul class="tracklist">${few.map((r, i) => this._lvxRowHtml(r, i)).join('')}</ul>` : '')
+            + (results.length > few.length ? `<button class="text-btn rows-more" data-lvx-go="words" data-id="${esc(term)}">Show all${d.more ? '' : ' ' + results.length}</button>` : '') + people);
+        this._bindLvxRows(box(), results);
+        this._bindLvxLinks(box());
     },
     async _openLibrivox(r, li) {
         if (li.classList.contains('is-opening')) return;
@@ -9966,6 +10165,9 @@ const App = {
         const add = document.getElementById('rail-add');
         add.classList.toggle('hidden', !this.abbAvailable);
         add.classList.toggle('active', this.currentTab === 'add');
+        const lvx = document.getElementById('rail-lvx');
+        lvx.classList.toggle('hidden', !this._lvxIn(this._realLibraries()));
+        lvx.classList.toggle('active', this._addrNow().startsWith('librivox'));
     },
 
     // Tooltips that name the key. Titles only: nothing a phone would see.
@@ -9974,7 +10176,7 @@ const App = {
         'fs-prev-ch': 'Previous chapter (Shift ←)', 'pp-prev-ch': 'Previous chapter (Shift ←)', 'fs-next-ch': 'Next chapter (Shift →)', 'pp-next-ch': 'Next chapter (Shift →)',
         'fs-speed': 'Speed (< and >)', 'pp-speed': 'Speed (< and >)', 'fs-sleep': 'Sleep timer (S)', 'pp-sleep2': 'Sleep timer (S)', 'fs-view-chapters': 'Chapters (C)', 'pp-chapters': 'Chapters (C)',
         'fs-view-queue': 'Up next (U)', 'pp-queue': 'Up next (U)', 'fs-expand': 'Large player (F)', 'pp-expand': 'Large player (F)', 'pp-panel': 'Show the player beside the page (P)',
-        'fs-more': 'More', 'back-btn': 'Back', 'rail-keys': 'Keyboard shortcuts (?)', 'rail-downloads': 'Downloads', 'rail-settings': 'Settings', 'rail-add': 'Add from AudioBookBay',
+        'fs-more': 'More', 'back-btn': 'Back', 'rail-keys': 'Keyboard shortcuts (?)', 'rail-downloads': 'Downloads', 'rail-settings': 'Settings', 'rail-add': 'Add from AudioBookBay', 'rail-lvx': 'Free audiobooks from LibriVox',
     },
     _wideTips(on) {
         for (const [id, tip] of Object.entries(this.WIDE_TIPS)) {
@@ -10207,7 +10409,7 @@ const App = {
     _histSkip: 0,
     _histMute: false,
     _histStarted: false,
-    ADDR_KINDS: ['listen', 'search', 'add', 'library', 'book', 'show', 'episode', 'author', 'series', 'collection', 'playlist', 'downloads', 'stats'],
+    ADDR_KINDS: ['listen', 'search', 'add', 'library', 'book', 'show', 'episode', 'author', 'series', 'collection', 'playlist', 'downloads', 'stats', 'librivox'],
     _addr(kind, ...parts) { return kind + (parts.length ? ':' + parts.map(p => encodeURIComponent(p ?? '')).join('/') : ''); },
     _parseAddr(hash) {
         const m = /^#([a-z]+)(?::(.*))?$/.exec(hash || '');
@@ -10327,7 +10529,7 @@ const App = {
     _openAddr(a) {
         const [p0, p1, p2] = a.parts;
         const page = !['listen', 'search', 'add', 'library'].includes(a.kind);
-        if (page && !p0 && a.kind !== 'downloads' && a.kind !== 'stats') return;
+        if (page && !p0 && !['downloads', 'stats', 'librivox'].includes(a.kind)) return;
         switch (a.kind) {
             case 'listen': this.switchTab('home'); break;
             case 'search': this.switchTab('search'); break;
@@ -10341,6 +10543,11 @@ const App = {
             case 'playlist': this.showPlaylist(p0); break;
             case 'downloads': this.showDownloads(); break;
             case 'stats': this.showStats(); break;
+            case 'librivox':
+                if (['genre', 'author', 'reader', 'sort'].includes(p0)) this.showLvxTitles({ [p0]: p1 }, p2 || 'LibriVox');
+                else if (p0 === 'authors' || p0 === 'readers') this.showLvxPeople(p0);
+                else this.showLibrivox();
+                break;
         }
     },
     // The address the window was opened or reloaded on, once signed in and
@@ -12044,6 +12251,7 @@ const Offline = {
 // Line icons (24 px, .ic in style.css; the `f` parts are solid). For markup
 // built here; index.html has its own copies.
 const ICONS = {
+    lvx: '<path d="M12 7.5C10 5.8 7 5.200 3.500 5.500v12.500c3.500-.3 6.500.3 8.500 2 2-1.700 5-2.300 8.500-2V5.500C17 5.200 14 5.800 12 7.500zM12 7.500V20"/>',
     podcast: '<rect x="8.25" y="2.5" width="7.5" height="11.5" rx="3.75"/><path d="M10.9 7.2h2.2"/><path d="M5 11.5a7 7 0 0 0 14 0M12 18.5v3M8.5 21.5h7"/>',
     play: '<path class="f" d="M8 5.2v13.6a1 1 0 0 0 1.5.86l11-6.8a1 1 0 0 0 0-1.72l-11-6.8A1 1 0 0 0 8 5.2z"/>',
     pause: '<rect class="f" x="6" y="5" width="4.2" height="14" rx="1.2"/><rect class="f" x="13.8" y="5" width="4.2" height="14" rx="1.2"/>',

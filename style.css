@@ -650,6 +650,7 @@ main {
     display: flex; align-items: center; gap: 0.75rem;
     padding: 0.75rem; border-radius: var(--radius); cursor: pointer;
 }
+@media (min-width: 760px) { .lvx-links { display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; } }
 @media (hover: hover) { .list-item:hover { background: var(--card-bg); } }
 .list-item img {
     width: 48px; height: 48px; border-radius: var(--radius); object-fit: cover;
@@ -1405,6 +1406,22 @@ body.fs-open .tray .tray-more { display: none; }
 .recent-row .list-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1rem; }
 .recent-x { width: 44px; height: 44px; flex-shrink: 0; font-size: 20px; color: var(--text-muted); }
 #search-results [data-recent] .sec { margin-top: 8px; }
+.lvx-page .search-bar { padding: 4px 0 12px; border: 0; }
+.lvx-page .chips { margin: 0 calc(-1 * var(--gutter)) 8px; }
+.lvx-page .section-title { margin-top: 1rem; }
+.lvx-page .abb-main strong, [data-lvx] .abb-main strong { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.lvx-intro { margin: 0 0 4px; font-size: 14px; }
+.lvx-tools { display: flex; gap: 20px; margin-bottom: 6px; }
+.lvx-tools .sortl { width: auto; margin: 0; padding: 0; gap: 8px; }
+.lvx-tools [data-lang] { margin-left: auto; }
+.lvx-link, .lvx-door { width: 100%; min-height: 44px; text-align: left; color: var(--text); }
+.lvx-link { justify-content: space-between; padding-top: 0.55rem; padding-bottom: 0.55rem; }
+.lvx-link .list-name { min-width: 0; overflow-wrap: anywhere; font-size: 1rem; }
+.lvx-link .list-count { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.lvx-door { background: var(--card-bg); margin: 4px 0 12px; }
+.lvx-door .ic { width: 26px; height: 26px; color: var(--accent); flex-shrink: 0; }
+.lvx-door .list-name, .lvx-door .list-count { display: block; }
+.lvx-more { margin-top: 12px; }
 .pod-find-row.no-open { cursor: default; }
 .pod-find-row.is-opening { opacity: 0.7; }
 .pod-find-status { padding: 0.75rem 0.25rem; font-size: 0.9rem; }
@@ -1779,7 +1796,7 @@ html[data-wc="wide"] .rail-btn .ic, html[data-wc="wide"] .rail-btn img { width: 
    so the library's name is only a title there. */
 html[data-wide] #header { padding: 22px 12px 6px var(--gutter); }
 html[data-wide] #main-screen[data-root="page"] #header, html[data-wide] #main-screen[data-root="add"] #header { padding: 8px 12px 6px calc(var(--gutter) - 12px); }
-html[data-wide] #downloads-btn, html[data-wide] #settings-btn, html[data-wide] #abb-btn { display: none; }
+html[data-wide] #downloads-btn, html[data-wide] #settings-btn, html[data-wide] #abb-btn, html[data-wide] #lvx-btn { display: none; }
 html[data-wc="wide"] #library-selector { display: none; }
 html[data-wide] #search-overlay { padding-top: 14px; }
 html[data-wide] #search-overlay .search-bar { max-width: 760px; }
