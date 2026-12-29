@@ -560,6 +560,19 @@ const App = {
         this._wireRailTip();
 
         // Search
+        // Dragging what was found puts the keyboard away: on a phone it lies
+        // over the lower half of the results.
+        for (const id of ['content', 'search-results']) {
+            let from = null;
+            const el = document.getElementById(id);
+            el.addEventListener('touchstart', (e) => { from = e.touches.length === 1 && !e.target.closest('input, textarea') ? e.touches[0].clientY : null; }, { passive: true });
+            el.addEventListener('touchmove', (e) => {
+                if (from === null || Math.abs(e.touches[0].clientY - from) < 8) return;
+                from = null;
+                const field = document.activeElement;
+                if (field?.matches?.('.search-wrap input')) field.blur();
+            }, { passive: true });
+        }
         document.getElementById('search-cancel').addEventListener('click', () => this._leaveSearch());
         document.getElementById('search-scope').addEventListener('click', (e) => {
             const b = e.target.closest('[data-scope]');
@@ -573,6 +586,7 @@ const App = {
         document.getElementById('search-input').addEventListener('keydown', (e) => {
             if (e.key !== 'Enter') return;
             e.target.blur();
+            this._noteSearch(e.target.value);
             this.doSearch(e.target.value, null, { now: true });
         });
         this._wireSearchClear(document.getElementById('search-input'), document.getElementById('search-clear'), () => this.doSearch(''));
@@ -4930,9 +4944,51 @@ const App = {
     showSearch() {
         this._paintSearchScope();
         const el = document.getElementById('search-results');
-        if (!document.getElementById('search-input').value.trim() && !el.querySelector('.pod-find-row')) {
+        if (!document.getElementById('search-input').value.trim()) {
             this.doSearch('', null);
         } else if (this._searchY) el.scrollTop = this._searchY;
+    },
+    // ── Recent searches ──
+    // The last ten, on this device, for this account. A search is kept once
+    // it led somewhere (something found was opened or played) or on Enter,
+    // not at every pause in the typing. An address never is: a private
+    // feed's is its key.
+    _recentKey() { return `pholia_searches:${ABS.serverUrl}|${localStorage.getItem('pholia_username') || ''}`; },
+    _recentSearches() { try { const l = JSON.parse(localStorage.getItem(this._recentKey())); return Array.isArray(l) ? l : []; } catch { return []; } },
+    _saveRecent(list) { try { if (list.length) localStorage.setItem(this._recentKey(), JSON.stringify(list.slice(0, 10))); else localStorage.removeItem(this._recentKey()); } catch {} },
+    _searchWords() {
+        if (this._inlineSearching) return document.getElementById('inline-search-input').value;
+        return this.currentTab === 'search' && !this.navStack.length ? document.getElementById('search-input').value : '';
+    },
+    _noteSearch(words = this._searchWords()) {
+        const q = (words || '').trim();
+        if (q.length < 2 || /:\/\/|^feed:|\S\.\S+[/?]\S/i.test(q)) return;
+        this._saveRecent([q, ...this._recentSearches().filter(x => x.toLowerCase() !== q.toLowerCase())]);
+    },
+    _recentHtml() {
+        const l = this._recentSearches();
+        return !l.length ? '' : '<div data-recent><h3 class="sec">Recent searches<button type="button" data-recent-clear>Clear</button></h3><div class="list-view">'
+            + l.map((q, i) => `<div class="recent-row"><button type="button" class="list-item" data-recent-i="${i}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span class="list-name">${esc(q)}</span></button><button type="button" class="recent-x" data-recent-x="${i}" aria-label="Remove ${esc(q)}">×</button></div>`).join('') + '</div></div>';
+    },
+    _bindRecent(el) {
+        const box = el.querySelector('[data-recent]');
+        box?.addEventListener('click', (e) => {
+            const b = e.target.closest('button'), list = this._recentSearches();
+            if (!b) return;
+            if ('recentClear' in b.dataset) { this._saveRecent([]); box.remove(); return; }
+            if (b.dataset.recentX !== undefined) {
+                this._saveRecent(list.filter((_, i) => i !== Number(b.dataset.recentX)));
+                box.outerHTML = this._recentHtml();
+                this._bindRecent(el);
+                return;
+            }
+            const q = list[Number(b.dataset.recentI)], input = document.getElementById('search-input');
+            input.value = q;
+            input.parentElement.classList.add('has-value');
+            input.blur();
+            this._noteSearch(q);
+            this.doSearch(q, null, { now: true });
+        });
     },
     _focusSearch() {
         const input = document.getElementById('search-input');
@@ -4997,7 +5053,8 @@ const App = {
         const token = resultsEl._searchToken = (resultsEl._searchToken || 0) + 1;
         if (!query || query.length < 2) {
             if (dir && !target && !query) this._renderServerBrowse(resultsEl, dir);
-            else resultsEl.innerHTML = target ? '' : '<div class="pod-find-status text-muted">Books, shows, episodes, authors and series.' + (this._lvxIn(libs) ? ' Free audiobooks on LibriVox too.' : '') + '</div>';
+            else resultsEl.innerHTML = target ? '' : this._recentHtml() + '<div class="pod-find-status text-muted">Books, shows, episodes, authors and series.' + (this._lvxIn(libs) ? ' Free audiobooks on LibriVox too.' : '') + '</div>';
+            if (!target && !dir) this._bindRecent(resultsEl);
             return;
         }
         // A pasted feed URL is a show to open, not words to find: the
@@ -5111,7 +5168,7 @@ const App = {
             const hit = episodeHits.find(e => e.libraryItem.recentEpisode.id === li.dataset.episodeId);
             li.querySelector('.episode-playbtn').addEventListener('click', () => {
                 if (this._isLoadedEpisode(li.dataset.itemId, li.dataset.episodeId) && Player.isPlaying) Player.pause();
-                else this.playEpisode(li.dataset.itemId, li.dataset.episodeId, hit?.libraryItem.recentEpisode);
+                else { this._noteSearch(); this.playEpisode(li.dataset.itemId, li.dataset.episodeId, hit?.libraryItem.recentEpisode); }
             });
             this._wireRowMenu(li, () => ({ itemId: li.dataset.itemId, episodeId: li.dataset.episodeId }));
             li.querySelector('.episode-open').addEventListener('click', () => {
@@ -5138,6 +5195,7 @@ const App = {
         container.querySelectorAll('.play-overlay').forEach(btn => {
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
+                this._noteSearch();
                 this.quickPlay(btn.dataset.playId);
             });
         });
@@ -8366,7 +8424,8 @@ const App = {
     // don't follow, one tap to look, one to follow.
     async _renderServerBrowse(el) {
         const token = el._searchToken = (el._searchToken || 0) + 1;
-        el.innerHTML = `<div class="pod-find-status text-muted">${this._searchLibs(null).some(l => l.mediaType !== 'podcast') ? `Books, shows, episodes, authors and series; the podcast directory${this._lvxIn(this._searchLibs(null)) ? ' and free audiobooks on LibriVox' : ''} too.` : 'Your podcasts, and the podcast directory.'} Or paste a feed URL.</div>`;
+        el.innerHTML = `${this._recentHtml()}<div class="pod-find-status text-muted">${this._searchLibs(null).some(l => l.mediaType !== 'podcast') ? `Books, shows, episodes, authors and series; the podcast directory${this._lvxIn(this._searchLibs(null)) ? ' and free audiobooks on LibriVox' : ''} too.` : 'Your podcasts, and the podcast directory.'} Or paste a feed URL.</div>`;
+        this._bindRecent(el);
         const server = await this._loadServerShows();
         if (el._searchToken !== token) return;
         const shows = (server || []).filter(s => !s.following);
@@ -8534,6 +8593,7 @@ const App = {
     // that asks Apple nothing). Any tab switch forgets it.
     _searchReopen: null, // { query, depth }
     _openFromSearch(open) {
+        this._noteSearch();
         // The Search tab keeps its own words and results; only a search
         // pulled down over a page has to be made again.
         const inline = this._inlineSearching;
@@ -10982,7 +11042,9 @@ const App = {
                     mode = 'back';
                     content.classList.remove('settling');
                     content.classList.add('dragging');
-                } else if (Math.abs(dy) > Math.abs(dx) && canPull() && (dy > 0 || baseH > 0)) {
+                } else if (Math.abs(dy) > Math.abs(dx) && canPull() && (dy > 0 || (baseH > 0 && !this._inlineSearching))) {
+                    // Upwards over results is a scroll: it used to put the bar
+                    // away, and what was found with it. Cancel and × do that.
                     mode = 'pull';
                     bar.classList.remove('settling');
                 } else {
@@ -11064,6 +11126,7 @@ const App = {
             this.doSearch(v, document.getElementById('content'));
         }, 300);
         input.addEventListener('input', (e) => run(e.target.value));
+        input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { input.blur(); this._noteSearch(input.value); } });
         this._wireSearchClear(input, document.getElementById('inline-search-clear'), () => {
             this._restoreAfterInlineSearch();
         });

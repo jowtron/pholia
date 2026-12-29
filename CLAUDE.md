@@ -546,6 +546,10 @@ Now both go through `App._itemForTap(oid, netP)`: the last completed scan's answ
 
 - **ABB grabs through TorBox (2026-11-26).** The shim may use TorBox instead of Real-Debrid (ABS_shim CLAUDE.md, "TorBox as well as Real-Debrid"). The Add screen shows when settings report `debrid` (or the older `rdTokenSet`), and every grab message names `this._debrid` (settings' `debridName`). The routes and their shapes are unchanged.
 
+## Search: scrolling results, the keyboard, recent searches (2026-12-29)
+
+Joseph: results lay behind the keyboard and vanished when scrolled. A push upwards at the top of the page folds the pulled-down search bar, and folding clears the search; while something has been searched there (`_inlineSearching`) it is now an ordinary scroll, and Cancel or × ends the search. Dragging `#content` or `#search-results` blurs the search field, which puts the keyboard away. The Search tab lists the last ten searches (`pholia_searches:<server>|<user>`, `_noteSearch`): kept on Enter or once something found is opened or played, never an address (a private feed's is its key).
+
 ## LibriVox in Search (Rhapsode only, 2026-12-29)
 
 Where the server says `canLibrivox` (abb/settings), a search over any audiobook library also asks `/api/librivox/search` and lists "Free audiobooks on LibriVox" above the podcast directory (`_lvxSection`). Tapping one stores it on the server out of sight and opens an ordinary book page; `item.librivox = {identifier, kept, pageUrl, canKeep}` there gives "Add to library". Ids of these books begin `lv-` (`_isLvxId`): they have no file of ours, so the delete wording says "Remove". The server side is `docs/LIBRIVOX.md` in ABS_shim; change both or neither.
