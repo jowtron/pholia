@@ -17,6 +17,7 @@ Static HTML/CSS/JS web app — an Audiobookshelf client with full offline playba
 - `sw.js` — Service worker: app-shell cache + chunked offline audio cache with Range support
 - `manifest.json` — PWA manifest
 - `.well-known/webauthn` — lets Luciola (luciola.jderrick.app, the music app) use Pholia's passkeys (Related Origin Requests, 2026-12-28). **Remove or rename it and nobody can sign in to Luciola with a passkey.** Luciola's Worker reads the users and credentials in `pholia-accounts` too, and keeps its own `luciola_challenges` and `luciola_servers` tables there
+- `.well-known/apple-app-site-association` — lets the native Luciola (`EPQGCY5B5B.app.jderrick.luciola`) use Pholia's passkeys (`webcredentials`, 2026-12-30). **Remove or rename it and passkeys stop working in the iPhone app.** It has no ending, so its type comes from `_headers`: it has to be JSON, answered without a redirect. iPhones don't ask this site but Apple's CDN, which keeps an answer (a missing file too) for up to an hour: `curl -i https://app-site-association.cdn-apple.com/a/v1/pholia.jderrick.app` shows what they get. An app of our own that is named here can ask for a passkey of this site, and what it sends looks as if it came from `https://pholia.jderrick.app`, so name only apps of ours.
 - `_headers` — Cloudflare Pages cache control (per-file, NOT wildcard — see "Headers" below)
 - `.github/workflows/deploy.yml` — CI deploy to Cloudflare Pages
 

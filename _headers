@@ -34,3 +34,8 @@
 /.well-known/webauthn
   Content-Type: application/json
   Cache-Control: public, max-age=300
+
+# Apps that may use Pholia's passkeys: the native Luciola. Apple reads it through its own CDN, as JSON and without a redirect.
+/.well-known/apple-app-site-association
+  Content-Type: application/json
+  Cache-Control: public, max-age=300
