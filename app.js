@@ -3824,11 +3824,23 @@ const App = {
     // doesn't. Learned from the covers as they load (the load listener in
     // init), and remembered so the next paint starts right.
     _tallSlots(libId) { try { return (localStorage.getItem('pholia_tall') || '').split(',').includes(libId); } catch { return false; } },
+    // The first covers decide together: one tall cover among square ones must
+    // not pull every row apart. Decided once for each paint, and both ways.
     _coverSeen(box, ar) {
-        const grid = ar < 0.85 ? box.closest('.grid[data-lib-grid]:not(.tall)') : null;
-        if (!grid) return;
-        grid.classList.add('tall');
-        try { localStorage.setItem('pholia_tall', [...new Set((localStorage.getItem('pholia_tall') || '').split(',').filter(Boolean)), grid.dataset.libGrid].slice(-30).join(',')); } catch {}
+        const grid = box.closest('.grid[data-lib-grid]'), libId = grid?.dataset.libGrid;
+        if (!grid || grid._tallKnown) return;
+        const seen = grid._ratios ||= new Map();
+        seen.set(box, ar);
+        if (seen.size < Math.min(9, grid.querySelectorAll('.cover-box > img').length)) return;
+        grid._tallKnown = true;
+        const tall = [...seen.values()].filter(r => r < 0.85).length * 2 > seen.size;
+        grid._ratios = null;
+        grid.classList.toggle('tall', tall);
+        if (tall === this._tallSlots(libId)) return;
+        try {
+            const others = (localStorage.getItem('pholia_tall') || '').split(',').filter(id => id && id !== libId);
+            localStorage.setItem('pholia_tall', (tall ? [...others, libId] : others).slice(-30).join(','));
+        } catch {}
     },
     async showLibrary() {
         const libId = this.currentLibraryId, sort = this._libSort(), key = `${libId}|${sort}`;
