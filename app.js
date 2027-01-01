@@ -700,11 +700,18 @@ const App = {
         this.applyTheme(localStorage.getItem('pholia_theme') || 'dark');
 
         // Library selector
-        document.getElementById('library-select').addEventListener('change', e => {
-            this.currentLibraryId = e.target.value;
-            localStorage.setItem('pholia_library', this.currentLibraryId);
-            this.updateMediaType();
-            this.openLibrary();
+        document.getElementById('library-open').addEventListener('click', (e) => {
+            const some = this.libraries.some(l => this._isAudibleLib(l) || l.mediaType === 'podcast');
+            this.openMenu(e.currentTarget, this.libraries.map(l => ({
+                label: l.name, on: l.id === this.currentLibraryId,
+                img: !some ? undefined : this._isAudibleLib(l) ? '<img src="icons/audible.svg" alt="" width="20" height="20">' : l.mediaType === 'podcast' ? icon('podcast') : icon('books'),
+                act: () => {
+                    this.currentLibraryId = l.id;
+                    localStorage.setItem('pholia_library', l.id);
+                    this.updateMediaType();
+                    this.openLibrary();
+                },
+            })), 'Library');
         });
 
         // Mini player
@@ -1574,24 +1581,14 @@ const App = {
     },
 
     setupLibrarySelector() {
-        const sel = document.getElementById('library-select');
-        const container = document.getElementById('library-selector');
-        sel.innerHTML = '';
-        // One library: its name is only a title. More: the menu (a native
-        // one, drawn over the title) lists them, the shim's views included.
-        container.classList.toggle('hidden', this.libraries.length <= 1);
-        this.libraries.forEach(lib => {
-            const opt = document.createElement('option');
-            opt.value = lib.id; opt.textContent = lib.name;
-            sel.appendChild(opt);
-        });
+        // One library: its name is only a title. More: the menu lists them,
+        // the shim's views included.
+        document.getElementById('library-selector').classList.toggle('hidden', this.libraries.length <= 1);
         const saved = localStorage.getItem('pholia_library');
         if (saved && this.libraries.find(l => l.id === saved)) {
             this.currentLibraryId = saved;
-            sel.value = saved;
         } else if (this.libraries.length) {
             this.currentLibraryId = this.libraries[0].id;
-            sel.value = this.currentLibraryId;
         } else this.currentLibraryId = null;
         this.updateMediaType();
     },
@@ -2613,7 +2610,6 @@ const App = {
         if (libId && libId !== this.currentLibraryId && this.libraries.some(l => l.id === libId)) {
             this.currentLibraryId = libId;
             try { localStorage.setItem('pholia_library', libId); } catch {}
-            document.getElementById('library-select').value = libId;
             this.updateMediaType();
         }
         this.openLibrary(row);
@@ -2697,7 +2693,8 @@ const App = {
 
     // ── Menus: a page's ⋯, a list's sort or filter, a row's long press ──
     // One popover, under the button that opened it. `items`: {label, sub,
-    // on (a tick; undefined = a plain action), danger, disabled, act}.
+    // img (a small picture before it; '' keeps its place), on (a tick;
+    // undefined = a plain action), danger, disabled, act}.
     _menu: null,
     openMenu(anchor, items, title = '') {
         const again = this._menu?.anchor === anchor;
@@ -2710,6 +2707,7 @@ const App = {
         box.setAttribute('role', 'menu');
         box.innerHTML = (title ? `<div class="menu-title">${esc(title)}</div>` : '') + items.map((it, i) =>
             `<button type="button" role="${it.on === undefined ? 'menuitem' : 'menuitemradio'}"${it.on === undefined ? '' : ` aria-checked="${!!it.on}"`} data-i="${i}" class="${it.danger ? 'danger' : ''}"${it.disabled ? ' disabled' : ''}>`
+            + (it.img === undefined ? '' : `<i class="menu-img">${it.img}</i>`)
             + `<span>${esc(it.label)}${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</span>${it.on ? icon('check') : ''}</button>`).join('');
         scrim.addEventListener('click', () => this.closeMenu());
         box.addEventListener('click', (e) => {
@@ -3288,7 +3286,7 @@ const App = {
                     shelf.items.push({
                         id: e.id, t: ep ? ep.title : m.title || e.title || 'Unknown', s: ep ? m.title || '' : m.authorName || m.author || '',
                         ...(ep ? { e: ep.id } : {}), at: e.addedAt || 0, q: m.series?.[0]?.sequence != null ? { series: [{ sequence: m.series[0].sequence }] } : m.seriesName ? { seriesName: m.seriesName } : undefined,
-                        p: p?.isFinished ? 1 : p?.progress || 0,
+                        p: p?.isFinished ? 1 : p?.progress || 0, ...(this._fromAudible(e) ? { au: 1 } : {}),
                     });
                 }
             }
@@ -3616,7 +3614,7 @@ const App = {
             const type = e.a ? 'authors' : e.sr ? 'series' : e.type;
             const src = e.a ? ABS.authorImageUrl(e.id) : e.sr ? (e.c ? ABS.coverUrl(e.c) : '') : ABS.coverUrl(e.id);
             h += `<div class="card${e.a ? ' is-author' : ''}" data-id="${esc(e.id)}" data-type="${esc(type)}" data-title="${esc(e.t)}"${libId ? ` data-lib="${esc(libId)}"` : ''}${e.e ? ` data-episode-id="${esc(e.e)}"` : ''}>`
-                + `<div class="cover-box">${type === 'book' && e.q ? this._seqBadge(e.q) : ''}${src ? `<img src="${src}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : ''}`
+                + `<div class="cover-box">${type === 'book' && e.q ? this._seqBadge(e.q) : ''}${e.au ? this._AUDIBLE_BADGE : ''}${src ? `<img src="${src}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : ''}`
                 + `<button class="play-overlay" data-play-id="${esc(e.id)}"${e.e ? ` data-play-episode="${esc(e.e)}"` : ''} aria-label="Play">\u25B6</button></div>`
                 + `<div class="card-title">${esc(e.t)}</div><div class="card-sub">${esc(e.s || '')}</div>${this._progressBarHtml('card', e.p || 0)}</div>`;
         }
@@ -3762,7 +3760,7 @@ const App = {
         const m = item.media?.metadata || {};
         const p = item.mediaProgress || progress?.get(item.id) || null;
         return {
-            id: item.id, addedAt: item.addedAt || 0, mediaProgress: p ? { progress: p.progress || 0, isFinished: !!p.isFinished } : null,
+            id: item.id, addedAt: item.addedAt || 0, audible: this._fromAudible(item) && !this._isAudibleLib(this.libraries.find(l => l.id === this.currentLibraryId)), mediaProgress: p ? { progress: p.progress || 0, isFinished: !!p.isFinished } : null,
             media: { metadata: { title: m.title, authorName: m.authorName || m.author, ...(m.series?.length ? { series: m.series } : { seriesName: m.seriesName }) } },
         };
     },
@@ -3923,7 +3921,7 @@ const App = {
         if (this._tabCache[tab]) this._tabCache[tab].html = this._libHtml(st);
         const grid = document.querySelector(`#content [data-lib-grid="${CSS.escape(st.libId)}"]`);
         if (!end.isConnected || !grid) return;
-        grid.insertAdjacentHTML('beforeend', next.map(it => { const m = it.media.metadata, p = it.mediaProgress; return this.gridItemHtml(it.id, m.title, m.authorName, p?.progress || 0, m, !!p?.isFinished); }).join(''));
+        grid.insertAdjacentHTML('beforeend', next.map(it => { const m = it.media.metadata, p = it.mediaProgress; return this.gridItemHtml(it.id, m.title, m.authorName, p?.progress || 0, m, !!p?.isFinished, it.audible); }).join(''));
         this.bindCardClicks(grid);
         if (st.done && st.shown >= st.items.length) { this._libEnd?.disconnect(); end.remove(); }
         else this._watchLibEnd(key);   // looks again: the end may still be in view
@@ -5110,7 +5108,7 @@ const App = {
             for (const b of books) {
                 const item = b.libraryItem || b;
                 const meta = item.media?.metadata || {};
-                html += this.gridItemHtml(item.id, meta.title, meta.authorName, 0, meta);
+                html += this.gridItemHtml(item.id, meta.title, meta.authorName, 0, meta, false, this._fromAudible(item));
             }
             html += '</div>';
         }
@@ -5241,7 +5239,7 @@ const App = {
         for (const item of items) {
             const meta = item.media?.metadata || {};
             const p = item.mediaProgress;
-            html += this.gridItemHtml(item.id, meta.title, meta.authorName || meta.author, p?.progress || 0, meta, !!p?.isFinished);
+            html += this.gridItemHtml(item.id, meta.title, meta.authorName || meta.author, p?.progress || 0, meta, !!p?.isFinished, item.audible ?? this._fromAudible(item));
         }
         html += '</div>';
         return html;
@@ -5251,10 +5249,16 @@ const App = {
         this.bindCardClicks();
     },
 
-    gridItemHtml(id, title, author, progress, meta, finished = false) {
+    // Brought in from Audible: the importer files those under Audible/<account>/.
+    // A library of nothing else says so in its name, and its covers don't repeat it.
+    _fromAudible(item) { return /^audible\//i.test(item?.relPath || ''); },
+    _isAudibleLib(l) { return /\baudible\b/i.test(l?.name || ''); },
+    _AUDIBLE_BADGE: '<span class="aud-badge" role="img" aria-label="From Audible"><img src="icons/audible.svg" alt="" width="16" height="16"></span>',
+
+    gridItemHtml(id, title, author, progress, meta, finished = false, audible = false) {
         let html = `<div class="grid-item" data-id="${id}">`;
         html += '<div class="cover-box">';
-        html += this._seqBadge(meta);
+        html += this._seqBadge(meta) + (audible ? this._AUDIBLE_BADGE : '');
         html += `<img src="${ABS.coverUrl(id)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">`;
         html += `<button class="play-overlay" data-play-id="${id}" aria-label="Play">\u25B6</button>`;
         html += '</div>';
@@ -10208,7 +10212,7 @@ const App = {
             box.innerHTML = libs.length < 2 ? '' : libs.map(l => {
                 const n = this._libTotals[l.id];
                 return `<button type="button" data-lib="${esc(l.id)}" class="${inLib && l.id === this.currentLibraryId ? 'on' : ''}"${inLib && l.id === this.currentLibraryId ? ' aria-current="true"' : ''}>`
-                    + (/\baudible\b/i.test(l.name) ? '<img src="icons/audible.svg" alt="" width="20" height="20">' : l.mediaType === 'podcast' ? icon('podcast') : '')
+                    + (this._isAudibleLib(l) ? '<img src="icons/audible.svg" alt="" width="20" height="20">' : l.mediaType === 'podcast' ? icon('podcast') : '')
                     + `<span>${esc(l.name)}</span>${n ? `<small>${Number(n).toLocaleString()}</small>` : ''}</button>`;
             }).join('');
         }
@@ -10548,7 +10552,6 @@ const App = {
         if (snap.lib && snap.lib !== this.currentLibraryId && this.libraries.some(l => l.id === snap.lib) && this._dockTab(snap.tab) === 'library') {
             this.currentLibraryId = snap.lib;
             try { localStorage.setItem('pholia_library', snap.lib); } catch {}
-            document.getElementById('library-select').value = snap.lib;
             this.updateMediaType();
         }
         // One level up from here is the app's own Back, with all it knows.
@@ -12301,6 +12304,7 @@ const Offline = {
 // Line icons (24 px, .ic in style.css; the `f` parts are solid). For markup
 // built here; index.html has its own copies.
 const ICONS = {
+    books: '<rect x="4" y="4" width="4" height="16" rx="1"/><rect x="10" y="4" width="4" height="16" rx="1"/><path d="m16.5 6.5 2.9-.8 3 11.6-2.9.8z" transform="translate(-1.5 1)"/>',
     lvx: '<path d="M12 7.5C10 5.8 7 5.200 3.500 5.500v12.500c3.500-.3 6.500.3 8.500 2 2-1.700 5-2.300 8.500-2V5.500C17 5.200 14 5.800 12 7.500zM12 7.500V20"/>',
     podcast: '<rect x="8.25" y="2.5" width="7.5" height="11.5" rx="3.75"/><path d="M10.9 7.2h2.2"/><path d="M5 11.5a7 7 0 0 0 14 0M12 18.5v3M8.5 21.5h7"/>',
     play: '<path class="f" d="M8 5.2v13.6a1 1 0 0 0 1.5.86l11-6.8a1 1 0 0 0 0-1.72l-11-6.8A1 1 0 0 0 8 5.2z"/>',

@@ -345,9 +345,8 @@ input[type="checkbox"] { width: 1.15rem; height: 1.15rem; flex-shrink: 0; accent
 #header .icon-btn { width: 44px; height: 44px; padding: 0; border-radius: 50%; }
 #library-selector { flex-shrink: 0; color: var(--accent); }
 #library-selector .ic { width: 22px; height: 22px; margin-top: 5px; stroke-width: 2.2; }
-/* The menu is the phone's own, laid clear over the title. 16 px: below
-   that iOS zooms the page in when it opens. */
-#library-select { position: absolute; inset: -4px -6px -2px 0; width: calc(100% + 6px); height: calc(100% + 6px); max-width: none; min-height: 0; padding: 0; opacity: 0; font-size: 16px; cursor: pointer; }
+/* The menu's button lies clear over the whole title. */
+#library-open { position: absolute; inset: -4px -6px -2px 0; opacity: 0; cursor: pointer; }
 .header-title-row:focus-within #header-title { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }
 .header-title-row:not(:has(:focus-visible)) #header-title { text-decoration: none; }
 #main-screen:not([data-root="library"]) #library-selector, #main-screen:not([data-root="library"]) #lib-rows { display: none; }
@@ -556,6 +555,15 @@ main {
     top: calc(100% - min(100%, calc(100% * var(--slot) / var(--ar))) + 6px);
 }
 .grid .cover-box .seq-badge { left: 6px; }
+/* From Audible: bottom left of the visible cover (covers stand on the slot's
+   floor); the top is for "Book 2" and the downloaded dot. */
+.aud-badge {
+    position: absolute; z-index: 2; width: 24px; height: 24px; border-radius: 50%; pointer-events: none;
+    display: grid; place-items: center; background: #14161b; box-shadow: 0 1px 3px rgba(0,0,0,0.45);
+    left: calc(50% - min(50%, calc(50% * var(--ar) / var(--slot))) + 6px); bottom: 6px;
+}
+.grid .aud-badge { left: 6px; }
+.cover-box .aud-badge img { position: static; transform: none; width: 16px; height: 16px; aspect-ratio: 1; border-radius: 0; background: none; }
 /* A render persisted by an older build still has a bare img in the card. */
 .h-scroll .card > img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius); }
 .h-scroll .card .card-title {
@@ -823,6 +831,7 @@ main {
 .menu-title { padding: 8px 14px 6px; font-size: 13px; font-weight: 600; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 6px 14px; text-align: left; font-size: 15px; font-weight: 500; color: var(--text); border-radius: 10px; }
 .menu button > span { flex: 1; min-width: 0; }
+.menu-img { flex: none; width: 20px; height: 20px; display: grid; place-items: center; }
 .menu button small { display: block; font-size: 13px; color: var(--text-muted); font-weight: 400; }
 .menu button .ic { width: 20px; height: 20px; color: var(--accent); }
 .menu button.danger { color: var(--danger); }

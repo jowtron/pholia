@@ -260,7 +260,7 @@
         <div id="main-screen" class="screen">
             <!-- Header. A tab's root shows its name large, with Downloads and
                  Settings on the right; in Library the name is the library's
-                 and the (native) menu lies over it. A page pushed on a tab
+                 and the button for its menu lies over it. A page pushed on a tab
                  shows Back, its name once you have scrolled past its own
                  heading, and ⋯ when it has a menu (App._syncChrome). -->
             <header id="header">
@@ -272,7 +272,7 @@
                         <!-- Library selector -->
                         <div id="library-selector" class="hidden">
                             <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9.5 6 6 6-6"/></svg>
-                            <select id="library-select" aria-label="Library"></select>
+                            <button type="button" id="library-open" aria-label="Change library" aria-haspopup="menu"></button>
                         </div>
                     </div>
                 </div>
