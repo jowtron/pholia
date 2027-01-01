@@ -1277,6 +1277,24 @@ const App = {
         }
     },
 
+    // A saved server in the lists: its logo, from the server itself so that one
+    // on somebody's own network works too, over a plain sign that stays when
+    // there is none. Rhapsode has the big picture, Audiobookshelf the small one.
+    _serverLogo(s) {
+        const at = esc(s.server_url.replace(/\/+$/, ''));
+        return `<span class="server-logo" aria-hidden="true">${icon('server')}<img src="${at}/apple-touch-icon.png" data-next="${at}/favicon.ico" alt="" referrerpolicy="no-referrer"></span>`;
+    },
+    _serverName(s) { return s.label || ABS.serverKind(s.server_url) || s.username; },
+    _serverPlace(s) { return `${s.username} · ${s.server_url.replace(/^https:\/\//, '')}`; },
+    // After drawing: pictures that come are shown, and names not known yet are asked for.
+    _wireServer(row, s, nameEl) {
+        const img = row.querySelector('.server-logo img');
+        img.addEventListener('load', () => img.classList.add('on'));
+        img.addEventListener('error', () => { const next = img.dataset.next; if (next) { delete img.dataset.next; img.src = next; } else img.remove(); });
+        if (img.complete && img.naturalWidth) img.classList.add('on');
+        if (!s.label && !ABS.serverKind(s.server_url)) ABS.learnKind(s.server_url).then(k => { if (k) nameEl.textContent = k; });
+    },
+
     showServerPicker(servers) {
         document.getElementById('login-screen').classList.remove('active');
         document.getElementById('server-picker').classList.add('active');
@@ -1285,11 +1303,11 @@ const App = {
         for (const s of servers) {
             const row = document.createElement('div');
             row.className = 'server-row';
-            const label = s.label || s.username;
-            row.innerHTML = `
-                <div class="server-label"><span class="server-dot" aria-hidden="true"></span>${esc(label)}</div>
-                <div class="server-sub">${esc(s.username)} · ${esc(s.server_url)}</div>
-            `;
+            row.innerHTML = `${this._serverLogo(s)}<div class="server-text">
+                <div class="server-label"><span class="server-dot" aria-hidden="true"></span><span class="server-name">${esc(this._serverName(s))}</span></div>
+                <div class="server-sub">${esc(this._serverPlace(s))}</div>
+            </div>`;
+            this._wireServer(row, s, row.querySelector('.server-name'));
             row.addEventListener('click', () => this.loginFromAccount(s));
             list.appendChild(row);
             const dot = row.querySelector('.server-dot');
@@ -9650,9 +9668,9 @@ const App = {
                     ? '<span class="account-server-current">Connected</span>'
                     : '';
                 html += `<div class="${cls}" data-id="${s.id}" data-idx="${servers.indexOf(s)}" ${isCurrent ? '' : 'role="button" tabindex="0"'}>
-                    <div class="acct-server-info">
-                        <div class="acct-server-name"><span>${esc(s.label || s.username)}</span>${tag}</div>
-                        <div class="acct-server-sub">${esc(s.username)} · ${esc(s.server_url.replace(/^https:\/\//, ''))}</div>
+                    ${this._serverLogo(s)}<div class="acct-server-info">
+                        <div class="acct-server-name"><span>${esc(this._serverName(s))}</span>${tag}</div>
+                        <div class="acct-server-sub">${esc(this._serverPlace(s))}</div>
                     </div>
                     <button class="text-btn account-server-remove" data-id="${s.id}">Remove</button>
                 </div>`;
@@ -9674,6 +9692,7 @@ const App = {
         html += '<button id="account-logout" type="button" class="danger-btn">Sign out of Pholia account</button>';
         actions.innerHTML = html;
 
+        actions.querySelectorAll('.account-server-row').forEach((row, i) => this._wireServer(row, servers[i], row.querySelector('.acct-server-name span')));
         actions.querySelectorAll('.account-server-row.clickable').forEach(row => {
             const connect = async () => {
                 if (row.classList.contains('busy')) return;
@@ -12304,6 +12323,7 @@ const Offline = {
 // Line icons (24 px, .ic in style.css; the `f` parts are solid). For markup
 // built here; index.html has its own copies.
 const ICONS = {
+    server: '<rect x="4" y="5" width="16" height="6" rx="1.5"/><rect x="4" y="13" width="16" height="6" rx="1.5"/><path d="M7.5 8h.01M7.5 16h.01"/>',
     books: '<rect x="4" y="4" width="4" height="16" rx="1"/><rect x="10" y="4" width="4" height="16" rx="1"/><path d="m16.5 6.5 2.9-.8 3 11.6-2.9.8z" transform="translate(-1.5 1)"/>',
     lvx: '<path d="M12 7.5C10 5.8 7 5.200 3.500 5.500v12.500c3.500-.3 6.500.3 8.500 2 2-1.700 5-2.300 8.500-2V5.500C17 5.200 14 5.800 12 7.500zM12 7.500V20"/>',
     podcast: '<rect x="8.25" y="2.5" width="7.5" height="11.5" rx="3.75"/><path d="M10.9 7.2h2.2"/><path d="M5 11.5a7 7 0 0 0 14 0M12 18.5v3M8.5 21.5h7"/>',

@@ -370,8 +370,22 @@ const ABS = {
             const d = res.ok ? await res.json() : null;
             if (typeof d?.passwordReset === 'string' && d.passwordReset.startsWith('/')) path = d.passwordReset;
             this._resetPaths[clean] = path;
+            if (d?.app === 'audiobookshelf') this._kinds({ [clean]: path ? 'Rhapsode' : 'Audiobookshelf' });
         } catch {}
         return path;
+    },
+    // What a saved server is, from that same answer (no sign-in needed), kept
+    // for the next time. '' = not known yet; learnKind asks it.
+    _kinds(more) {
+        let k = {};
+        try { k = JSON.parse(localStorage.getItem('pholia_kinds')) || {}; } catch {}
+        if (more) try { localStorage.setItem('pholia_kinds', JSON.stringify({ ...k, ...more })); } catch {}
+        return k;
+    },
+    serverKind(serverUrl) { return this._kinds()[serverUrl.replace(/\/+$/, '')] || ''; },
+    async learnKind(serverUrl) {
+        if (!this.serverKind(serverUrl)) await this.passwordResetPath(serverUrl);
+        return this.serverKind(serverUrl);
     },
 
     // Sign in with an existing ABS access token instead of a password —
