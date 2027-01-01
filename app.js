@@ -1528,6 +1528,7 @@ const App = {
         // caller runs switchTab('home') straight after this, which empties
         // the nav stack, and the episode page must land on top of it.
         setTimeout(() => this._maybeOpenPendingEpisode(), 0);
+        setTimeout(() => this._maybeOpenPendingPodcast(), 0);
         // After the callers' switchTab too: the page the address names (wide classes).
         setTimeout(() => this._openStartAddr(), 0);
         this._applyLayout();
@@ -8786,6 +8787,36 @@ const App = {
         }
     },
 
+    // A link to a podcast (#podcast=<feed>, held by the inline script in
+    // index.html): its show page, once signed in, over whatever is showing.
+    // As with a directory result, the server stores the show unfollowed.
+    async _maybeOpenPendingPodcast() {
+        const feed = window.__pholiaOpenPodcast;
+        if (!feed || !ABS.token || !this.libraries?.length) return;
+        if (!document.getElementById('main-screen')?.classList.contains('active')) return;
+        window.__pholiaOpenPodcast = null;
+        const token = ABS.token;
+        const note = document.createElement('div');
+        note.className = 'link-opening';
+        note.setAttribute('role', 'status');
+        note.innerHTML = '<span class="abb-spinner"></span>Opening the podcast…';
+        document.body.appendChild(note);
+        try {
+            if (!this.isShim) await this.checkAbbSupport();
+            if (!this._dirLibIn(this.libraries) || !this.shimPreview) throw new Error(this.isShim ? 'there is no podcast library you can add to' : 'this server can only show podcasts that are in its library');
+            const item = await this._shimCall('/api/podcasts', { method: 'POST', body: JSON.stringify(this._podCreateBody({ feedUrl: feed }, false)) });
+            if (!item?.id) throw new Error('the server sent no show back');
+            if (ABS.token !== token && !ABS.token) return;
+            this.hideSettings();
+            if (!document.getElementById('fs-player')?.classList.contains('hidden')) this.closeFullscreen();
+            this.showItem(item.id);
+        } catch (e) {
+            // Refused sign-in: the form is coming, and the next showMain looks again.
+            if (e.status === 401) { window.__pholiaOpenPodcast ||= feed; return; }
+            alert(`Couldn't open the podcast: ${e.message}`);
+        } finally { note.remove(); }
+    },
+
     // Opening something found by a search: Back from it returns to the
     // search, with the same words (goBack reopens the overlay once the
     // stack is back to where it was; the directory's answer is memoised, so
@@ -8822,6 +8853,7 @@ const App = {
 
     setupPush() {
         window.addEventListener('pholia-open-episode', () => this._maybeOpenPendingEpisode());
+        window.addEventListener('pholia-open-podcast', () => this._maybeOpenPendingPodcast());
         if (!('serviceWorker' in navigator)) return;
         // iOS has been seen to drop a subscription when a new worker takes
         // over (TinnyGo: pushes silently stopped after deploys), so look

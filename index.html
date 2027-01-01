@@ -101,6 +101,24 @@
                     history.replaceState(null, '', location.pathname + location.search + (rest ? '#' + rest : ''));
                 }
             } catch (e) {}
+            // A podcast's page from another app or site (Luciola's radio):
+            // #podcast=<its feed's address>, encoded. In the fragment, so that
+            // no server's log gets an address that can hold a subscriber's key.
+            // The iPhone app takes the same link (.well-known/apple-app-site-association).
+            window.__pholiaOpenPodcast = null;
+            function takePodcast() {
+                try {
+                    var m = (location.hash || '').match(/^#podcast=(.+)$/);
+                    if (!m) return;
+                    history.replaceState(history.state, '', location.pathname + location.search);
+                    var feed = decodeURIComponent(m[1]);
+                    if (!/^https?:\/\/[^\s]+$/i.test(feed)) return;
+                    window.__pholiaOpenPodcast = feed;
+                    window.dispatchEvent(new CustomEvent('pholia-open-podcast'));
+                } catch (e) {}
+            }
+            takePodcast();
+            window.addEventListener('hashchange', takePodcast);
             try {
                 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', function (e) {
                     var d = e.data;

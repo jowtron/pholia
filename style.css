@@ -779,6 +779,7 @@ main {
     z-index: 25; font-size: 0.85rem; font-weight: 500;
 }
 .update-banner.hidden { display: none; }
+.link-opening { position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 4.5rem); transform: translateX(-50%); z-index: 400; padding: 0.7rem 1.1rem; border-radius: 999px; background: var(--card-bg); color: var(--text); border: 1px solid var(--border); box-shadow: 0 6px 24px rgba(0,0,0,.3); font-size: 0.95rem; white-space: nowrap; }
 .update-banner button {
     background: color-mix(in srgb, var(--on-accent) 14%, transparent); border: none; color: inherit;
     min-height: 44px; padding: 0 16px; border-radius: 14px; font-size: 14px; font-weight: 600; cursor: pointer;
