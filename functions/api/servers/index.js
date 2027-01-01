@@ -4,6 +4,7 @@
 
 import { encryptSecret } from '../../_shared/crypto.js';
 import { getSessionUser, jsonResponse, errorResponse } from '../../_shared/auth.js';
+import { sealByHand } from '../../_shared/by-hand.js';
 
 function normalizeUrl(u) {
     try {
@@ -15,6 +16,7 @@ function normalizeUrl(u) {
 export async function onRequestGet({ request, env }) {
     const userId = await getSessionUser(request, env);
     if (!userId) return errorResponse('Not authenticated', 401);
+    await sealByHand(env, userId);
     const { results } = await env.DB.prepare(
         'SELECT id, server_url, username, label, created_at, last_used_at FROM abs_servers WHERE user_id = ? ORDER BY last_used_at DESC NULLS LAST, created_at DESC'
     ).bind(userId).all();

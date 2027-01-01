@@ -7,11 +7,13 @@
 
 import { decryptSecret } from '../../_shared/crypto.js';
 import { getSessionUser, jsonResponse, errorResponse } from '../../_shared/auth.js';
+import { sealByHand } from '../../_shared/by-hand.js';
 
 export async function onRequestGet({ request, env, params }) {
     const userId = await getSessionUser(request, env);
     if (!userId) return errorResponse('Not authenticated', 401);
 
+    await sealByHand(env, userId);
     const row = await env.DB.prepare(
         'SELECT server_url, username, encrypted_password, encrypted_token, label FROM abs_servers WHERE id = ? AND user_id = ?'
     ).bind(params.id, userId).first();
