@@ -9635,8 +9635,8 @@ const App = {
                     : '';
                 html += `<div class="${cls}" data-id="${s.id}" data-idx="${servers.indexOf(s)}" ${isCurrent ? '' : 'role="button" tabindex="0"'}>
                     <div class="acct-server-info">
-                        <div>${esc(s.label || s.username)}${tag}</div>
-                        <div class="acct-server-sub">${esc(s.username)} · ${esc(s.server_url)}</div>
+                        <div class="acct-server-name"><span>${esc(s.label || s.username)}</span>${tag}</div>
+                        <div class="acct-server-sub">${esc(s.username)} · ${esc(s.server_url.replace(/^https:\/\//, ''))}</div>
                     </div>
                     <button class="text-btn account-server-remove" data-id="${s.id}">Remove</button>
                 </div>`;
@@ -9665,8 +9665,14 @@ const App = {
                 const idx = parseInt(row.dataset.idx, 10);
                 const server = servers[idx];
                 if (!server) return;
+                const name = row.querySelector('.acct-server-name');
+                name.insertAdjacentHTML('beforeend', '<span class="account-server-current" role="status">Connecting…</span>');
                 try { await this.loginFromAccount(server); }
                 finally { row.classList.remove('busy'); }
+                // It didn't work: the sign-in form says why, and it lies
+                // under Settings. It did: Settings is about the new server now.
+                if (document.getElementById('login-screen').classList.contains('active')) this.hideSettings();
+                else if (!document.getElementById('settings-modal').classList.contains('hidden')) this.showSettings();
             };
             row.addEventListener('click', connect);
             row.addEventListener('keydown', (e) => {

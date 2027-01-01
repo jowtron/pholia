@@ -314,12 +314,13 @@ input[type="checkbox"] { width: 1.15rem; height: 1.15rem; flex-shrink: 0; accent
 .account-server-row.clickable:focus-visible { background: var(--surface-2); outline: none; }
 .account-server-row.clickable:active { background: var(--surface-3); }
 .account-server-row.busy { opacity: 0.6; pointer-events: none; }
-.account-server-row .acct-server-info {
-    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
+.account-server-row .acct-server-info { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* No room beside a long name: the badge goes under it, whole. */
+.account-server-row .acct-server-name { display: flex; flex-wrap: wrap; align-items: center; gap: 0.1rem 0.4rem; }
+.account-server-row .account-server-remove { flex-shrink: 0; }
 .account-server-row .acct-server-sub { color: var(--text-muted); font-size: 0.75rem; }
 .account-server-current {
-    display: inline-block; margin-left: 0.4rem; padding: 0.05rem 0.4rem;
+    display: inline-block; flex-shrink: 0; white-space: nowrap; padding: 0.05rem 0.4rem;
     font-size: 0.65rem; font-weight: 600; letter-spacing: 0.02em;
     color: var(--ok); border: 1px solid var(--ok); border-radius: 999px;
     vertical-align: middle; text-transform: uppercase;
