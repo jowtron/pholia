@@ -9698,6 +9698,7 @@ const App = {
         if (ABS.serverUrl && !currentServerSaved) {
             html += '<button id="account-add-server" type="button">Save current server to account</button>';
         }
+        html += '<button id="account-logout-others" type="button">Sign out my other devices</button>';
         html += '<button id="account-logout" type="button" class="danger-btn">Sign out of Pholia account</button>';
         actions.innerHTML = html;
 
@@ -9751,6 +9752,19 @@ const App = {
             }
         });
         document.getElementById('account-add-server')?.addEventListener('click', () => this._saveCurrentServerFromSettings());
+        document.getElementById('account-logout-others')?.addEventListener('click', async (e) => {
+            const btn = e.currentTarget, orig = btn.textContent;
+            if (!confirm('Sign out your other devices?\n\nPholia and Luciola there will need your passkey to see your servers again. So will Luciola on this device.\n\nA server that is already open there stays open. If you lost a phone, change those servers\u2019 passwords too.')) return;
+            btn.disabled = true; btn.textContent = 'Signing out…';
+            try {
+                await Account.logoutOthers();
+                btn.textContent = 'Your other devices are signed out';
+            } catch (err) {
+                const msg = err?.message || '';
+                if (!/Cancelled|NotAllowed/i.test(msg) && err?.name !== 'NotAllowedError') alert('Could not sign them out: ' + msg);
+                btn.disabled = false; btn.textContent = orig;
+            }
+        });
         document.getElementById('account-logout')?.addEventListener('click', async () => {
             if (!confirm('Sign out of your Pholia account on this device? Saved servers stay in the account but you\'ll need a passkey to access them again.')) return;
             await Account.logout();

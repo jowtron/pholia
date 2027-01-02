@@ -189,6 +189,20 @@ const Account = {
         // the passkey.
     },
 
+    // Everywhere else, this account is signed out of. Takes the passkey, which
+    // gives this device a new session; the one it had ends with the others.
+    async logoutOthers() {
+        const before = this.token(), me = await this.whoami();
+        const { userId } = await this.authenticateWithPasskey();
+        if (me && me.userId !== userId) {
+            await this.logout();
+            this.setToken(before);
+            throw new Error('That passkey belongs to another Pholia account.');
+        }
+        const res = await fetch('/api/auth/logout-others', { method: 'POST', headers: this._authHeaders() });
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `logout-others ${res.status}`);
+    },
+
     // ── Saved ABS servers ──
 
     async listServers() {
