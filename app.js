@@ -1279,11 +1279,13 @@ const App = {
 
     // A saved server in the lists: its logo, from the server itself so that one
     // on somebody's own network works too, over a plain sign that stays when
-    // there is none. Rhapsode has the big picture, Audiobookshelf the small one.
+    // there is none. Audiobookshelf's own is small, so a better one is here.
     _serverLogo(s) {
-        const at = esc(s.server_url.replace(/\/+$/, ''));
+        const at = esc(s.server_url.replace(/\/+$/, '')), own = this._ownLogo(ABS.serverKind(s.server_url));
+        if (own) return `<span class="server-logo" aria-hidden="true">${icon('server')}<img src="${own}" alt=""></span>`;
         return `<span class="server-logo" aria-hidden="true">${icon('server')}<img src="${at}/apple-touch-icon.png" data-next="${at}/favicon.ico" alt="" referrerpolicy="no-referrer"></span>`;
     },
+    _ownLogo(kind) { return kind === 'Audiobookshelf' ? 'icons/servers/audiobookshelf.svg' : ''; },
     _serverName(s) { return s.label || ABS.serverKind(s.server_url) || s.username; },
     _serverPlace(s) { return `${s.username} · ${s.server_url.replace(/^https:\/\//, '')}`; },
     // After drawing: pictures that come are shown, and names not known yet are asked for.
@@ -1292,7 +1294,14 @@ const App = {
         img.addEventListener('load', () => img.classList.add('on'));
         img.addEventListener('error', () => { const next = img.dataset.next; if (next) { delete img.dataset.next; img.src = next; } else img.remove(); });
         if (img.complete && img.naturalWidth) img.classList.add('on');
-        if (!s.label && !ABS.serverKind(s.server_url)) ABS.learnKind(s.server_url).then(k => { if (k) nameEl.textContent = k; });
+        if (!ABS.serverKind(s.server_url)) ABS.learnKind(s.server_url).then(k => {
+            if (k && !s.label) nameEl.textContent = k;
+            const own = this._ownLogo(k);
+            if (!own) return;
+            delete img.dataset.next;
+            img.src = own;
+            if (!img.isConnected) row.querySelector('.server-logo')?.append(img);
+        });
     },
 
     showServerPicker(servers) {

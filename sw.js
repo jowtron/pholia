@@ -30,6 +30,7 @@ const APP_SHELL = [
     './icons/favicon-32x32.png',
     './icons/icon-192.png',
     './icons/icon-512.png',
+    './icons/servers/audiobookshelf.svg',
 ];
 
 // Podcast transcripts the page keeps (App.TRANSCRIPT_CACHE); the worker
